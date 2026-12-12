@@ -725,4 +725,434 @@ theorem Critical.two_large (h : Critical D S) (hi : i ∈ S) :
 
 end Redundant
 
+section Minimal
+
+variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
+
+/-- Count incidences of observed states with their columns. -/
+def usedLabels (C : Fin n → Fin k → Fin 4) : Finset (Fin k × Fin 4) :=
+  Finset.univ.filter (fun ia => ∃ z, C z ia.1 = ia.2)
+
+def Failure (C : Fin n → Fin k → Fin 4) (S : Finset (Fin k)) : Prop :=
+  ¬ Compatible C S ∧ ∀ U ⊆ S, U.card ≤ 5 → Compatible C U
+
+/-- Columns are minimized first, then the number of rows, then the sum
+of arities. The comparison at fixed S counts all ambient columns, which
+is sufficient since a merger leaves the others unchanged. -/
+structure First (C : Fin n → Fin k → Fin 4) (S : Finset (Fin k)) : Prop where
+  critical : Critical C S
+  tight : TightRows C S
+  large : 6 ≤ S.card
+  minimal : ∀ D : Fin n → Fin k → Fin 4, Failure D S →
+    (usedLabels C).card ≤ (usedLabels D).card
+
+theorem first_of_failure (bad : Failure C S) :
+    ∃ (m : ℕ) (D : Fin m → Fin k → Fin 4) (U : Finset (Fin k)), First D U := by
+  classical
+  let F := S.powerset.filter (fun U => ∃ (j : ℕ) (E : Fin j → Fin k → Fin 4), Failure E U)
+  have mem : S ∈ F := Finset.mem_filter.mpr
+    ⟨Finset.mem_powerset.mpr (by rfl),n,C,bad⟩
+  obtain ⟨U,hu,uc⟩ := Finset.exists_min_image F Finset.card ⟨S,mem⟩
+  have sub := Finset.mem_powerset.mp (Finset.mem_filter.mp hu).1
+  have er : ∃ j, ∃ E : Fin j → Fin k → Fin 4, Failure E U := (Finset.mem_filter.mp hu).2
+  let m := Nat.find er
+  let A (q : ℕ) := ∃ D : Fin m → Fin k → Fin 4, Failure D U ∧ (usedLabels D).card = q
+  have ea : ∃ q, A q := by
+    obtain ⟨D,hd⟩ := Nat.find_spec er
+    exact ⟨_,D,hd,rfl⟩
+  obtain ⟨D,hd,eq⟩ := Nat.find_spec ea
+  refine ⟨m,D,U,⟨hd.1,?_⟩,?_,?_,?_⟩
+  · intro i hi
+    by_contra b
+    have ex : Failure D (U.erase i) :=
+      ⟨b,fun W hW => hd.2 W (hW.trans (Finset.erase_subset i U))⟩
+    exact (Finset.card_erase_lt_of_mem hi).not_ge (uc _ (Finset.mem_filter.mpr
+      ⟨Finset.mem_powerset.mpr ((Finset.erase_subset i U).trans sub),m,D,ex⟩))
+  · intro j lt e
+    by_contra b
+    exact Nat.find_min er lt ⟨_,b,fun W hW le => project_rows (hd.2 W hW le) e⟩
+  · by_contra! small
+    exact hd.1 (hd.2 U (by rfl) (by omega))
+  · intro E hE
+    rw [eq]
+    exact Nat.find_min' ea ⟨E,hE,rfl⟩
+
+theorem locality_iff_no_first : Locality 5 ↔
+    ∀ (n k : ℕ) (D : Fin n → Fin k → Fin 4) (U : Finset (Fin k)), ¬ First D U := by
+  constructor
+  · intro loc m l D U first
+    have le := (locality_iff_critical 5).mp loc m l D U first.critical
+    exact (show U.card < 6 from Nat.lt_succ_of_le le).not_ge first.large
+  · intro none m l D tests
+    by_contra fail
+    obtain ⟨j,E,U,h⟩ := first_of_failure (S := Finset.univ) (C := D)
+      ⟨fail,fun W _ => tests W⟩
+    exact none j l E U h
+
+end Minimal
+
+section Singleton
+
+open SimpleGraph
+
+variable {m n k : ℕ} {T : SimpleGraph (Fin m)}
+    {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
+
+/-- Two preconnected regions joined by an edge have preconnected union. -/
+lemma join_regions {P Q R : Fin m → Prop}
+    (p : (T.induce {v | P v}).Preconnected) (q : (T.induce {v | Q v}).Preconnected)
+    (union : ∀ v, R v ↔ P v ∨ Q v)
+    {u v : Fin m} (pu : P u) (qv : Q v) (edge : T.Adj u v) :
+    (T.induce {z | R z}).Preconnected := by
+  let left : T.induce {z | P z} →g T.induce {z | R z} :=
+    { toFun := fun z => ⟨z.val,(union _).mpr (.inl z.property)⟩
+      map_rel' := fun {_ _} h => induce_adj.mpr (induce_adj.mp h) }
+  let right : T.induce {z | Q z} →g T.induce {z | R z} :=
+    { toFun := fun z => ⟨z.val,(union _).mpr (.inr z.property)⟩
+      map_rel' := fun {_ _} h => induce_adj.mpr (induce_adj.mp h) }
+  have r (w : {z | R z}) : (T.induce {z | R z}).Reachable w (right ⟨v,qv⟩) := by
+    rcases (union _).mp w.property with a | b
+    · exact ((p ⟨w.val,a⟩ ⟨u,pu⟩).map left).trans (induce_adj.mpr edge).reachable
+    · exact (q ⟨w.val,b⟩ ⟨v,qv⟩).map right
+  exact fun x y => (r x).trans (r y).symm
+
+/-- An unobserved label need not be used internally. Merge all vertices
+of that colour into one adjacent colour if the colour occurs at all. -/
+lemma clear_unused (ht : T.IsTree) (L : Fin m → Fin 4) (a : Fin 4)
+    (pc : ∀ b, (T.induce {z | L z = b}).Preconnected)
+    (non : ∃ v, L v ≠ a) :
+    ∃ M : Fin m → Fin 4, (∀ v, L v ≠ a → M v = L v) ∧ (∀ v, M v ≠ a) ∧
+      ∀ b, (T.induce {z | M z = b}).Preconnected := by
+  by_cases empty : ∀ v, L v ≠ a
+  · exact ⟨L,fun _ _ => rfl,empty,pc⟩
+  push Not at empty
+  obtain ⟨u,hu⟩ := empty
+  obtain ⟨v,hv⟩ := non
+  have cross : ∃ x y, L x = a ∧ L y ≠ a ∧ T.Adj x y := by
+    by_contra! no
+    apply hv
+    apply reach_closed (ht.connected.preconnected u v) (fun z => L z = a) hu
+    intro x y adj hx
+    by_contra miss
+    exact no x y hx miss adj
+  obtain ⟨x,y,hx,hy,adj⟩ := cross
+  let M := fun z => if L z = a then L y else L z
+  have avoid (z : Fin m) : M z ≠ a := by
+    unfold M
+    split
+    · exact hy
+    · assumption
+  refine ⟨M,fun z hz => if_neg hz,avoid,?_⟩
+  intro b
+  by_cases eq : b = L y
+  · subst b
+    refine join_regions (pc a) (pc (L y)) ?_ hx rfl adj
+    intro z
+    by_cases h : L z = a <;> simp [M,h]
+  by_cases ha : b = a
+  · subst b
+    exact fun z => (avoid _ z.property).elim
+  have same : {z | M z = b} = {z | L z = b} := by
+    ext z
+    by_cases h : L z = a <;> simp [M,h,Ne.symm eq,Ne.symm ha]
+  rw [same]
+  exact pc _
+
+/-- Change just one entry. -/
+def alter (C : Fin n → Fin k → Fin 4) (x : Fin n) (i : Fin k) (b : Fin 4) :=
+  fun z j => if z = x ∧ j = i then b else C z j
+
+/-- The single taxon x is a state by itself at i. -/
+def Alone (C : Fin n → Fin k → Fin 4) (x : Fin n) (i : Fin k) : Prop :=
+  ∀ z, C z i = C x i → z = x
+
+lemma restore_singleton {x : Fin n} {i : Fin k} {b : Fin 4}
+    (hi : i ∈ S) (single : Alone C x i) (ne : b ≠ C x i)
+    (h : Compatible (alter C x i b) S) : Compatible C S := by
+  obtain ⟨m,T,t,L,ht,ok⟩ := h
+  have occurs (z : Fin n) : L (t z) i ≠ C x i := by
+    rw [(ok i hi).1]
+    by_cases e : z = x
+    · simpa [alter,e] using ne
+    · simpa [alter,e] using (mt (single z) e)
+  obtain ⟨F,old,avoid,pc⟩ := clear_unused ht (fun v => L v i) (C x i)
+    ((ok i hi).2) ⟨t x,occurs x⟩
+  let K := fun v j => if j = i then F v else L v j
+  let M := Fin.cases (motive := fun _ : Fin (m+1) => Fin k → Fin 4) (C x) K
+  refine ⟨m+1,attachLeaf T (t x),moveTaxon t x,M,attach_tree ht _,?_⟩
+  intro j hj
+  constructor
+  · intro z
+    change M (if z = x then 0 else (t z).succ) j = _
+    split
+    · next e => subst z; rfl
+    · next e =>
+      change K (t z) j = _
+      have hz : L (t z) j = C z j := ((ok j hj).1 z).trans (if_neg (fun h => e h.1))
+      by_cases ij : j = i
+      · subst j
+        exact (if_pos rfl).trans ((old _ (occurs z)).trans hz)
+      · exact (if_neg ij).trans hz
+  · intro a
+    by_cases ij : j = i
+    · subst j
+      by_cases eq : C x i = a
+      · subst a
+        apply onlyLeaf
+        intro v
+        change K v i ≠ C x i
+        simpa [K] using avoid v
+      · apply attach_class (pc a)
+        · intro v
+          change K v i = a ↔ _
+          simp [K]
+        · exact fun he => (eq he).elim
+    · apply attach_class ((ok j hj).2 a)
+      · intro v
+        change K v j = a ↔ _
+        simp [K,ij]
+      · intro he
+        exact ((ok j hj).1 x).trans (by simpa [alter,ij] using (show C x j = a from he))
+
+end Singleton
+
+section Merger
+
+variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S U : Finset (Fin k)}
+  {i : Fin k} {x : Fin n} {b : Fin 4}
+
+lemma alter_saves (single : Alone C x i) (ne : b ≠ C x i) (obs : ∃ y, C y i = b) :
+    usedLabels (alter C x i b) ⊂ usedLabels C ∧ ∀ z, alter C x i b z i ≠ C x i := by
+  have miss (z) : alter C x i b z i ≠ C x i := by
+    by_cases eq : z = x
+    · simpa [alter,eq] using ne
+    · simpa [alter,eq] using (mt (single z) eq)
+  refine ⟨⟨?_,?_⟩,miss⟩
+  · rintro ⟨j,a⟩ h
+    obtain ⟨z,hz⟩ := (Finset.mem_filter.mp h).2
+    apply Finset.mem_filter.mpr
+    refine ⟨Finset.mem_univ _,?_⟩
+    change alter C x i b z j = a at hz
+    unfold alter at hz
+    split at hz
+    · next he =>
+      obtain ⟨y,hy⟩ := obs
+      exact ⟨y,(congrArg (C y) he.2).trans (hy.trans hz)⟩
+    · exact ⟨z,hz⟩
+  · intro sub
+    have h : (i,C x i) ∈ usedLabels C := Finset.mem_filter.mpr
+      ⟨Finset.mem_univ _,x,rfl⟩
+    obtain ⟨z,hz⟩ := (Finset.mem_filter.mp (sub h)).2
+    exact miss z hz
+
+lemma First.merger_test (first : First C S) (hi : i ∈ S)
+    (single : Alone C x i) (ne : b ≠ C x i) (obs : ∃ y, C y i = b) :
+    Compatible (alter C x i b) (S.erase i) ∧
+    ∃ W ⊆ S, W.card ≤ 5 ∧ ¬ Compatible (alter C x i b) W := by
+  constructor
+  · obtain ⟨m,T,t,L,ht,ok⟩ := first.critical.2 i hi
+    refine ⟨m,T,t,L,ht,?_⟩
+    intro j hj
+    refine ⟨fun z => ((ok j hj).1 z).trans ?_,(ok j hj).2⟩
+    exact (if_neg (fun q => (Finset.mem_erase.mp hj).1 q.2)).symm
+  · by_contra! tests
+    have fail : Failure (alter C x i b) S :=
+      ⟨fun h => first.critical.1 (restore_singleton hi single ne h),tests⟩
+    exact (Finset.card_lt_card (alter_saves single ne obs).1).not_ge (first.minimal _ fail)
+
+/-- A fixed merger of a singleton into an existing different state works
+for at most four omissions outside the altered column. -/
+theorem First.four_omissions (first : First C S) (hi : i ∈ S)
+    (single : Alone C x i) (ne : b ≠ C x i) (obs : ∃ y, C y i = b)
+    (outside : i ∉ U) (repairs : ∀ j ∈ U, Compatible (alter C x i b) (S.erase j)) :
+    U.card ≤ 4 := by
+  obtain ⟨ok,test⟩ := first.merger_test hi single ne obs
+  have le := count_other_repairs ok outside repairs test
+  omega
+
+/-- If every minimal five-column obstruction has full arity, the same
+merger works for at most three omissions. -/
+theorem First.three_omissions (first : First C S) (arity : FullArityAtFive)
+    (hi : i ∈ S) (single : Alone C x i) (ne : b ≠ C x i) (obs : ∃ y, C y i = b)
+    (outside : i ∉ U) (repairs : ∀ j ∈ U, Compatible (alter C x i b) (S.erase j)) :
+    U.card ≤ 3 := by
+  obtain ⟨ok,test⟩ := first.merger_test hi single ne obs
+  exact sharp_repair_count arity ok ⟨C x i,(alter_saves single ne obs).2⟩ outside repairs test
+
+end Merger
+
+theorem exact_iff_no_first : (Locality 5 ∧ ¬ Locality 4) ↔
+    ∀ (n k : ℕ) (D : Fin n → Fin k → Fin 4) (U : Finset (Fin k)), ¬ First D U :=
+  ⟨fun h => locality_iff_no_first.mp h.1, fun h => ⟨locality_iff_no_first.mpr h,lower_bound⟩⟩
+
+section Helly
+
+open SimpleGraph
+
+variable {V ι : Type} {T : SimpleGraph V}
+
+def Region (T : SimpleGraph V) (P : V → Prop) : Prop :=
+  ∀ x y, P x → P y → (within T P).Reachable x y
+
+lemma intersect_regions (ht : T.IsAcyclic) {P Q : V → Prop}
+    (p : Region T P) (q : Region T Q) : Region T (fun v => P v ∧ Q v) :=
+  fun x y u v => both ht (p x y u.1 v.1) (q x y u.2 v.2)
+
+lemma helly_three (ht : T.IsAcyclic) {P Q R : V → Prop}
+    (p : Region T P) (q : Region T Q) (r : Region T R)
+    (pq : ∃ v, P v ∧ Q v) (pr : ∃ v, P v ∧ R v) (qr : ∃ v, Q v ∧ R v) :
+    ∃ v, P v ∧ Q v ∧ R v := by
+  obtain ⟨x,px,qx⟩ := pq
+  obtain ⟨y,py,ry⟩ := pr
+  obtain ⟨z,qz,rz⟩ := qr
+  by_contra! no
+  have a : (within T Q ⊔ within T R).Reachable x y :=
+    ((q x z qx qz).mono le_sup_left).trans ((r z y rz ry).mono le_sup_right)
+  have b := common_path ht (within_le T P) (sup_le (within_le T Q) (within_le T R))
+    (p x y px py) a
+  apply no y py _ ry
+  apply reach_closed b Q qx
+  intro u v e qu
+  rcases e.2 with eq | er
+  · exact eq.2.2
+  · exact (no u e.1.2.1 qu er.2.1).elim
+
+lemma family_region (ht : T.IsTree) (L : ι → V → Prop) (U : Finset ι)
+    (pc : ∀ i ∈ U, Region T (L i)) :
+    Region T (fun v => ∀ i ∈ U, L i v) := by
+  classical
+  induction U using Finset.induction_on with
+  | empty =>
+    intro x y _ _
+    apply (ht.connected.preconnected x y).mono
+    exact fun _ _ h => ⟨h,by simp,by simp⟩
+  | @insert i U _ ih =>
+    have c := intersect_regions ht.isAcyclic (pc i (Finset.mem_insert_self i U))
+      (ih fun j hj => pc j (Finset.mem_insert_of_mem hj))
+    have eq : (fun v => ∀ j ∈ insert i U, L j v) = (fun v => L i v ∧ ∀ j ∈ U, L j v) :=
+      by funext v; simp
+    rw [eq]
+    exact c
+
+/-- Finite Helly theorem for connected regions of a tree. A self-pair
+in the hypothesis asserts that its region is nonempty. -/
+theorem tree_helly (ht : T.IsTree) (L : ι → V → Prop) (U : Finset ι)
+    (pc : ∀ i ∈ U, Region T (L i))
+    (meet : ∀ i ∈ U, ∀ j ∈ U, ∃ v, L i v ∧ L j v) :
+    ∃ v, ∀ i ∈ U, L i v := by
+  classical
+  revert pc meet
+  refine Finset.strongInductionOn U ?_
+  intro W ih pc meet
+  -- local family
+  have worked : ∃ v, ∀ i ∈ W, L i v := by
+    by_cases he : W.Nonempty
+    · obtain ⟨i,hi⟩ := he
+      by_cases more : (W.erase i).Nonempty
+      · obtain ⟨j,hj⟩ := more
+        obtain ⟨ne,hju⟩ := Finset.mem_erase.mp hj
+        have aux (l) (hl : l ∈ W) : ∃ v, ∀ k ∈ W.erase l, L k v :=
+          ih _ (Finset.erase_ssubset hl) (fun k hk => pc k (Finset.mem_erase.mp hk).2)
+            (fun k hk m hm => meet k (Finset.mem_erase.mp hk).2 m (Finset.mem_erase.mp hm).2)
+        obtain ⟨x,hx⟩ := aux i hi
+        obtain ⟨y,hy⟩ := aux j hju
+        let W2 := (W.erase i).erase j
+        have sub : W2 ⊆ W := (Finset.erase_subset _ _).trans (Finset.erase_subset _ _)
+        have rwg := family_region ht L W2 (fun l hl => pc l (sub hl))
+        obtain ⟨z,zi,zj,zw⟩ := helly_three ht.isAcyclic (pc i hi) (pc j hju) rwg
+          (meet i hi j hju)
+          ⟨y,hy i (Finset.mem_erase.mpr ⟨ne.symm,hi⟩),
+            fun l hl => hy l (Finset.mem_erase.mpr ⟨(Finset.mem_erase.mp hl).1,sub hl⟩)⟩
+          ⟨x,hx j hj,fun l hl => hx l (Finset.mem_erase.mp hl).2⟩
+        refine ⟨z,?_⟩
+        intro l hl
+        by_cases li : l = i
+        · exact li.symm ▸ zi
+        by_cases lj : l = j
+        · exact lj.symm ▸ zj
+        exact zw l (Finset.mem_erase.mpr ⟨lj,Finset.mem_erase.mpr ⟨li,hl⟩⟩)
+      · obtain ⟨x,hx,_⟩ := meet i hi i hi
+        refine ⟨x,?_⟩
+        intro j hj
+        have e : j = i := by
+          by_contra ne
+          exact more ⟨j,Finset.mem_erase.mpr ⟨ne,hj⟩⟩
+        exact e.symm ▸ hx
+    · obtain ⟨x⟩ := ht.connected.nonempty
+      exact ⟨x,fun j hj => (he ⟨j,hj⟩).elim⟩
+
+  exact worked
+
+end Helly
+
+section Changes
+
+open SimpleGraph
+
+variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
+    {x : Fin n} {i : Fin k} {b : Fin 4}
+
+/-- A proposed row that is observed on every pair extends any display.
+Move the original taxon to a new leaf at the Helly point. -/
+lemma compatible_change (ok : Compatible C S)
+    (observed : ∀ j ∈ S, ∀ l ∈ S, ∃ y, C y j = alter C x i b x j ∧
+      C y l = alter C x i b x l) : Compatible (alter C x i b) S := by
+  obtain ⟨m,T,t,L,ht,h⟩ := ok
+  let P := fun j v => L v j = alter C x i b x j
+  have regions (j) (hj : j ∈ S) : Region T (P j) :=
+    fun _ _ u v => within_reach ((h j hj).2 _) u v
+  have meet (j) (hj : j ∈ S) (l) (hl : l ∈ S) : ∃ v, P j v ∧ P l v := by
+    obtain ⟨y,yj,yl⟩ := observed j hj l hl
+    exact ⟨t y,((h j hj).1 y).trans yj,((h l hl).1 y).trans yl⟩
+  obtain ⟨r,hr⟩ := tree_helly ht P S regions meet
+  let M := Fin.cases (motive := fun _ : Fin (m+1) => Fin k → Fin 4) (L r) L
+  refine ⟨m+1,attachLeaf T r,moveTaxon t x,M,attach_tree ht _,?_⟩
+  intro j hj
+  constructor
+  · intro y
+    change M (if y = x then 0 else (t y).succ) j = _
+    split
+    · next e => subst y; exact hr j hj
+    · next e => exact ((h j hj).1 y).trans (if_neg (fun q => e q.1)).symm
+  · intro a
+    exact attach_class ((h j hj).2 a) (fun _ => Iff.rfl) (fun z => z)
+
+
+theorem First.small_test (first : First C S) {U : Finset (Fin k)}
+    (sub : U ⊆ S) (size : U.card ≤ 5) : Compatible C U :=
+  first.critical.smaller sub (lt_of_le_of_lt size first.large)
+
+/-- A singleton row cannot move into a different observed state while
+preserving all the observed pairs. -/
+theorem First.singleton_gap (first : First C S) (hi : i ∈ S)
+    (single : Alone C x i) (ne : b ≠ C x i) (obs : ∃ y, C y i = b) :
+    ∃ j ∈ S, j ≠ i ∧ ∀ y, C y i = b → C y j ≠ C x j := by
+  by_contra! found
+  obtain ⟨_,W,sub,size,bad⟩ := first.merger_test hi single ne obs
+  apply bad
+  apply compatible_change (first.small_test sub size)
+  intro j hj l hl
+  by_cases ji : j = i
+  · subst j
+    by_cases li : l = i
+    · subst l
+      obtain ⟨y,hy⟩ := obs
+      exact ⟨y,by simp [alter,hy],by simp [alter,hy]⟩
+    obtain ⟨y,yi,yl⟩ := found l (sub hl) li
+    exact ⟨y,by simp [alter,yi],by simp [alter,li,yl]⟩
+  by_cases li : l = i
+  · subst l
+    obtain ⟨y,yi,yj⟩ := found j (sub hj) ji
+    exact ⟨y,by simp [alter,ji,yj],by simp [alter,yi]⟩
+  exact ⟨x,by simp [alter,ji],by simp [alter,li]⟩
+
+theorem First.singleton_differs_elsewhere (first : First C S) (hi : i ∈ S)
+    (single : Alone C x i) {y : Fin n} (ne : y ≠ x) :
+    ∃ j ∈ S, j ≠ i ∧ C y j ≠ C x j := by
+  obtain ⟨j,hj,ji,gap⟩ := first.singleton_gap hi single
+    (show C y i ≠ C x i from mt (single y) ne) ⟨y,rfl⟩
+  exact ⟨j,hj,ji,gap y rfl⟩
+
+end Changes
+
 end Bio.perfect_phylogeny_local_obstructions_four_states
