@@ -745,6 +745,7 @@ structure First (C : Fin n → Fin k → Fin 4) (S : Finset (Fin k)) : Prop wher
   large : 6 ≤ S.card
   minimal : ∀ D : Fin n → Fin k → Fin 4, Failure D S →
     (usedLabels C).card ≤ (usedLabels D).card
+  lessRows : ∀ {l}, l < n → ∀ D : Fin l → Fin k → Fin 4, ¬ Failure D S
 
 theorem first_of_failure (bad : Failure C S) :
     ∃ (m : ℕ) (D : Fin m → Fin k → Fin 4) (U : Finset (Fin k)), First D U := by
@@ -761,7 +762,7 @@ theorem first_of_failure (bad : Failure C S) :
     obtain ⟨D,hd⟩ := Nat.find_spec er
     exact ⟨_,D,hd,rfl⟩
   obtain ⟨D,hd,eq⟩ := Nat.find_spec ea
-  refine ⟨m,D,U,⟨hd.1,?_⟩,?_,?_,?_⟩
+  refine ⟨m,D,U,⟨hd.1,?_⟩,?_,?_,?_,?_⟩
   · intro i hi
     by_contra b
     have ex : Failure D (U.erase i) :=
@@ -776,6 +777,8 @@ theorem first_of_failure (bad : Failure C S) :
   · intro E hE
     rw [eq]
     exact Nat.find_min' ea ⟨E,hE,rfl⟩
+  · intro l lt E fail
+    exact Nat.find_min er lt ⟨E,fail⟩
 
 theorem locality_iff_no_first : Locality 5 ↔
     ∀ (n k : ℕ) (D : Fin n → Fin k → Fin 4) (U : Finset (Fin k)), ¬ First D U := by
@@ -1190,27 +1193,30 @@ lemma normalise_column {T : SimpleGraph (Fin m)} (ht : T.IsTree)
     (p : Fin n → Fin m) (x : Fin n) (L : Fin m → Fin 4)
     (pc : ∀ a, (T.induce {v | L v = a}).Preconnected) :
     ∃ M : Fin m → Fin 4, (∀ z, M (p z) = L (p z)) ∧
-      (∀ v, ∃ z, M v = L (p z)) ∧ ∀ a, (T.induce {v | M v = a}).Preconnected := by
+      (∀ v, ∃ z, M v = L (p z)) ∧ (∀ a, (T.induce {v | M v = a}).Preconnected) ∧
+      ∀ v z, L v = L (p z) → M v = L v := by
   let U := Finset.univ.filter fun a => ∀ z, L (p z) ≠ a
   have aux (W : Finset (Fin 4)) (sub : W ⊆ U) :
       ∃ N : Fin m → Fin 4, (∀ z, N (p z) = L (p z)) ∧
-        (∀ v, N v ∉ W) ∧ ∀ a, (T.induce {v | N v = a}).Preconnected := by
+        (∀ v, N v ∉ W) ∧ (∀ a, (T.induce {v | N v = a}).Preconnected) ∧
+        ∀ v z, L v = L (p z) → N v = L v := by
     induction W using Finset.induction_on with
-    | empty => exact ⟨L,fun _ => rfl,fun _ => Finset.notMem_empty _,pc⟩
+    | empty => exact ⟨L,fun _ => rfl,fun _ => Finset.notMem_empty _,pc,fun _ _ _ => rfl⟩
     | @insert a W _ ih =>
-      obtain ⟨N,ok,avoid,reg⟩ := ih (fun _ h => sub (Finset.mem_insert_of_mem h))
+      obtain ⟨N,ok,avoid,reg,stay⟩ := ih (fun _ h => sub (Finset.mem_insert_of_mem h))
       have ne (z) : N (p z) ≠ a := by
         rw [ok]
         exact (Finset.mem_filter.mp (sub (Finset.mem_insert_self a W))).2 z
       obtain ⟨F,preserve,nf,ran,rf⟩ := remove_colour ht N a reg ⟨p x,ne x⟩
-      refine ⟨F,fun z => (preserve _ (ne z)).trans (ok z),?_,rf⟩
+      refine ⟨F,fun z => (preserve _ (ne z)).trans (ok z),?_,rf,
+        fun v z eq => (preserve v (by rw [stay v z eq,eq,← ok z]; exact ne z)).trans (stay v z eq)⟩
       intro v mem
       rcases Finset.mem_insert.mp mem with eq | rest
       · exact nf v eq
       obtain ⟨w,hw⟩ := ran v
       exact avoid w (hw ▸ rest)
-  obtain ⟨M,ok,avoid,reg⟩ := aux U (by rfl)
-  refine ⟨M,ok,?_,reg⟩
+  obtain ⟨M,ok,avoid,reg,stay⟩ := aux U (by rfl)
+  refine ⟨M,ok,?_,reg,stay⟩
   intro v
   by_contra! no
   exact avoid v (Finset.mem_filter.mpr ⟨Finset.mem_univ _,fun z => (no z).symm⟩)
@@ -1221,7 +1227,7 @@ lemma can_absorb (h : Compatible C S) (hi : i ∈ S)
     (single : Alone C x i) (other : ∃ y, C y i ≠ C x i) :
     ∃ b, b ≠ C x i ∧ (∃ y, C y i = b) ∧ Compatible (alter C x i b) S := by
   obtain ⟨m,T,p,L,ht,ok⟩ := h
-  obtain ⟨M,mo,mr,mc⟩ := normalise_column ht p x (fun v => L v i) (ok i hi).2
+  obtain ⟨M,mo,mr,mc,_⟩ := normalise_column ht p x (fun v => L v i) (ok i hi).2
   have data (z) : M (p z) = C z i := (mo z).trans ((ok i hi).1 z)
   obtain ⟨y,hy⟩ := other
   obtain ⟨F,preserve,avoid,ran,pc⟩ := remove_colour ht M (C x i) mc
@@ -1321,7 +1327,7 @@ lemma absorb_avoiding (ok : Compatible C S) (hi : i ∈ S)
     ∃ b, b ≠ C x i ∧ b ≠ C y i ∧ (∃ z, C z i = b) ∧ Compatible (alter C x i b) S := by
   obtain ⟨m,T,p,L,ht,h⟩ := ok
   obtain ⟨u,ux,uy⟩ := other
-  obtain ⟨M,mo,mr,mc⟩ := normalise_column ht p x (fun v => L v i) (h i hi).2
+  obtain ⟨M,mo,mr,mc,_⟩ := normalise_column ht p x (fun v => L v i) (h i hi).2
   have data (z) : M (p z) = C z i := (mo z).trans ((h i hi).1 z)
   obtain ⟨N,keepY,ny,rn,pc⟩ := remove_colour ht M (C y i) mc
     ⟨p u,by rw [data]; exact uy⟩
@@ -1719,7 +1725,7 @@ lemma TightRows.piece (h : TightRows C S) {P : Fin n → Prop} {x y}
       (∀ v, ∃ z : Subtype P, F v = C z j) ∧
       ∀ a, (T.induce {v | F v = a}).Preconnected := by
     by_cases mem : j ∈ S
-    · obtain ⟨M,same,ran,pc⟩ := normalise_column ht t (e ⟨x,px⟩)
+    · obtain ⟨M,same,ran,pc,_⟩ := normalise_column ht t (e ⟨x,px⟩)
         (fun v => L v j) (ok j mem).2
       refine ⟨M,fun _ => ⟨?_,?_,pc⟩⟩
       · intro z
@@ -2080,7 +2086,7 @@ lemma Compatible.count_missing (ok : Compatible C S)
     (distinct : Function.Injective (fun x => fun j : S => C x j))
     (u : Fin n) (hi : i ∈ S) (miss : ∀ y, C y i ≠ a) : n ≤ 3 * S.card := by
   obtain ⟨m,T,t,L,ht,h⟩ := ok
-  obtain ⟨M,fixed,ran,pc⟩ := normalise_column ht t u (fun v => L v i) (h i hi).2
+  obtain ⟨M,fixed,ran,pc,_⟩ := normalise_column ht t u (fun v => L v i) (h i hi).2
   let K := fun v j => if j = i then M v else L v j
   have data (x) (j) (hj : j ∈ S) : K (t x) j = C x j := by
     by_cases ji : j = i
@@ -2179,13 +2185,13 @@ section FixedSize
 variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
 
 /-- Reindexing the selected characters changes no compatibility test. -/
-lemma select_five {f : Fin 5 → Fin k} {U : Finset (Fin 5)} :
+lemma select_positive {l : ℕ} {f : Fin (l+1) → Fin k} {U : Finset (Fin (l+1))} :
     Compatible (fun x i => C x (f i)) U ↔ Compatible C (U.image f) := by
   constructor
   · rintro ⟨m,T,t,L,tree,ok⟩
     classical
     have ex (j : Fin k) (hj : j ∈ U.image f) : ∃ i ∈ U, f i = j := Finset.mem_image.mp hj
-    let pick (j : Fin k) := if h : j ∈ U.image f then Classical.choose (ex j h) else (0 : Fin 5)
+    let pick (j : Fin k) := if h : j ∈ U.image f then Classical.choose (ex j h) else (0 : Fin (l+1))
     refine ⟨m,T,t,(fun v j => L v (pick j)),tree,?_⟩
     intro j hj
     have spec : pick j ∈ U ∧ f (pick j) = j := by
@@ -2196,6 +2202,9 @@ lemma select_five {f : Fin 5 → Fin k} {U : Finset (Fin 5)} :
   · rintro ⟨m,T,t,L,tree,ok⟩
     exact ⟨m,T,t,(fun v i => L v (f i)),tree,
       fun i hi => ok (f i) (Finset.mem_image_of_mem _ hi)⟩
+
+lemma select_five {f : Fin 5 → Fin k} {U : Finset (Fin 5)} :
+    Compatible (fun x i => C x (f i)) U ↔ Compatible C (U.image f) := select_positive
 
 lemma Critical.pad {i : Fin k} {a : Fin 4} (h : Critical C S) (hi : i ∈ S)
     (miss : ∀ y, C y i ≠ a) {m : ℕ} (le : n ≤ m) :
@@ -2267,5 +2276,1165 @@ theorem arity_iff_twelve_by_five : FullArityAtFive ↔ TwelveByFive := by
   exact dm z ((congrArg (D z) eq).symm.trans hz)
 
 end FixedSize
+
+section Markers
+
+open SimpleGraph
+
+variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)} {P : Fin n → Prop}
+
+/-- A display with a specified common point for all states crossing a cut. -/
+def Marked (C : Fin n → Fin k → Fin 4) (S : Finset (Fin k)) (P : Fin n → Prop) :=
+  ∃ (m : ℕ) (T : SimpleGraph (Fin m)) (t : Fin n ↪ Fin m)
+      (L : Fin m → Fin k → Fin 4) (r : Fin m), T.IsTree ∧
+    ∀ j ∈ S, (∀ z, L (t z) j = C z j) ∧
+      (∀ a, (T.induce {v | L v j = a}).Preconnected) ∧
+      ∀ z w, P z → ¬ P w → C z j = C w j → L r j = C z j
+
+lemma Marked.flip (h : Marked C S P) : Marked C S (fun z => ¬ P z) := by
+  obtain ⟨m,T,t,L,r,ht,ok⟩ := h
+  refine ⟨m,T,t,L,r,ht,?_⟩
+  intro j hj
+  obtain ⟨a,b,d⟩ := ok j hj
+  exact ⟨a,b,fun z w hz hw eq => (d w z (not_not.mp hw) hz eq.symm).trans eq.symm⟩
+
+/-- A display on one side of the cut. The position r is used for gluing.
+No new state is allowed to persist on the internal vertices. -/
+def Pointed (C : Fin n → Fin k → Fin 4) (S : Finset (Fin k)) (P : Fin n → Prop) :=
+  ∃ (m : ℕ) (T : SimpleGraph (Fin m)) (t : Subtype P ↪ Fin m)
+      (L : Fin m → Fin k → Fin 4) (r : Fin m), T.IsTree ∧
+    ∀ j ∈ S, (∀ z : Subtype P, L (t z) j = C z j) ∧
+      (∀ v, ∃ z : Subtype P, L v j = C z j) ∧
+      (∀ a, (T.induce {v | L v j = a}).Preconnected) ∧
+      ∀ z w, P z → ¬ P w → C z j = C w j → L r j = C z j
+
+lemma glue_points (hp : Pointed C S P) (hq : Pointed C S (fun z => ¬ P z)) :
+    Compatible C S := by
+  classical
+  let Q := fun z => ¬ P z
+  have all (z) : P z ∨ Q z := Classical.em _
+  obtain ⟨a,G,t,L,u,tg,ok⟩ := hp
+  obtain ⟨b,H,s,M,v,th,good⟩ := hq
+  let c := Fintype.card (Fin a ⊕ Fin b)
+  let e := Fintype.equivFin (Fin a ⊕ Fin b)
+  let f : Fin a ↪ Fin c := Function.Embedding.inl.trans e.toEmbedding
+  let g : Fin b ↪ Fin c := Function.Embedding.inr.trans e.toEmbedding
+  have dis (r w) : f r ≠ g w := fun h => Sum.inl_ne_inr (e.injective h)
+  have cover (v : Fin c) : (∃ r, f r = v) ∨ (∃ w, g w = v) := by
+    obtain ⟨r|w,rfl⟩ := e.surjective v
+    · exact .inl ⟨r,rfl⟩
+    · exact .inr ⟨w,rfl⟩
+  let K : Fin c → Fin k → Fin 4 := fun z => Sum.elim L M (e.symm z)
+  have kl (r) : K (f r) = L r := by
+    change Sum.elim L M (e.symm (e (.inl r))) = _
+    rw [e.symm_apply_apply]; rfl
+  have kr (w) : K (g w) = M w := by
+    change Sum.elim L M (e.symm (e (.inr w))) = _
+    rw [e.symm_apply_apply]; rfl
+  let d (z : Fin n) := if h : P z then f (t ⟨z,h⟩) else g (s ⟨z,(all z).resolve_left h⟩)
+  have inj : Function.Injective d := by
+    intro z w h
+    unfold d at h
+    split at h <;> split at h
+    · exact congrArg Subtype.val (t.injective (f.injective h))
+    · exact (dis _ _ h).elim
+    · exact (dis _ _ h.symm).elim
+    · exact congrArg Subtype.val (s.injective (g.injective h))
+  have cnt : c = a + b := by simp [c,Fintype.card_sum]
+  refine ⟨c,joined G H f g u v,⟨d,inj⟩,K,joined_tree tg th (dis _ _) cover cnt,?_⟩
+  intro j hj
+  constructor
+  · intro z
+    change K (d z) j = _
+    unfold d
+    split
+    · next h => rw [kl]; exact (ok j hj).1 ⟨z,h⟩
+    · next h => rw [kr]; exact (good j hj).1 ⟨z,(all z).resolve_left h⟩
+  · intro l
+    refine joined_region (dis u v) cover ((ok j hj).2.2.1 l) ((good j hj).2.2.1 l)
+      (fun r => by rw [kl]) (fun w => by rw [kr]) ?_
+    intro r w lr mw
+    obtain ⟨z,hz⟩ := (ok j hj).2.1 r
+    obtain ⟨y,hy⟩ := (good j hj).2.1 w
+    have zc := hz.symm.trans lr
+    have yc := hy.symm.trans mw
+    have eq := zc.trans yc.symm
+    exact ⟨((ok j hj).2.2.2 z y z.property y.property eq).trans zc,
+      ((good j hj).2.2.2 y z y.property (not_not.mpr z.property) eq.symm).trans yc⟩
+
+/-- A crossing state is unique because a single marking vertex carries it. -/
+def Cross (C : Fin n → Fin k → Fin 4) (P : Fin n → Prop) (j : Fin k) (a : Fin 4) :=
+  ∃ z w, P z ∧ ¬ P w ∧ C z j = a ∧ C w j = a
+
+def Marker (C : Fin n → Fin k → Fin 4) (P : Fin n → Prop) (j : Fin k) (a : Fin 4) :=
+  (∀ b, Cross C P j b → a = b) ∧ ((∃ z, P z ∧ C z j = a) → Cross C P j a)
+
+lemma choose_markers {b : ℕ} (pos : 1 ≤ b) (outside : ∃ z, ¬ P z)
+    (expose : ∀ U ⊆ S, U.card ≤ b → Marked C U P) :
+    ∃ M : Fin k → Fin 4, ∀ j ∈ S, Marker C P j (M j) := by
+  classical
+  obtain ⟨w,hw⟩ := outside
+  have one (j : Fin k) : ∃ a, j ∈ S → Marker C P j a := by
+    by_cases hj : j ∈ S
+    · obtain ⟨m,T,t,L,r,ht,ok⟩ := expose {j} (Finset.singleton_subset_iff.mpr hj) (by simpa using pos)
+      have forced (a) (h : Cross C P j a) : L r j = a := by
+        obtain ⟨z,u,hz,hu,ez,eu⟩ := h
+        exact ((ok j (Finset.mem_singleton_self _)).2.2 z u hz hu (ez.trans eu.symm)).trans ez
+      by_cases ex : ∃ a, Cross C P j a
+      · obtain ⟨a,ha⟩ := ex
+        exact ⟨a,fun _ => ⟨fun b hb => (forced _ ha).symm.trans (forced _ hb),fun _ => ha⟩⟩
+      · refine ⟨C w j,fun _ => ⟨fun b hb => (ex ⟨b,hb⟩).elim,?_⟩⟩
+        rintro ⟨z,hz,eq⟩
+        exact ⟨z,w,hz,hw,eq,rfl⟩
+    exact ⟨0,fun h => (hj h).elim⟩
+  exact ⟨fun j => Classical.choose (one j), fun j => Classical.choose_spec (one j)⟩
+
+
+/-- Extend a selected column to a marker leaf. If the marker state does
+not occur on this side, clear its old interior vertices first. -/
+lemma marker_column {m : ℕ} {T : SimpleGraph (Fin m)} (ht : T.IsTree)
+    (L : Fin m → Fin 4) (pc : ∀ a, (T.induce {v | L v = a}).Preconnected)
+    (r : Fin m) (a : Fin 4) (p : Fin n → Fin m) (u : Fin n)
+    (hit : ∀ z, L (p z) = a → L r = a) :
+    ∃ F : Fin (m+1) → Fin 4, F 0 = a ∧ (∀ z, F (p z).succ = L (p z)) ∧
+      ∀ b, ((attachLeaf T r).induce {v | F v = b}).Preconnected := by
+  by_cases eq : L r = a
+  · refine ⟨Fin.cases (motive := fun _ : Fin (m+1) => Fin 4) a L,rfl,fun _ => rfl,?_⟩
+    intro b
+    exact attach_class (pc b) (fun _ => Iff.rfl) (fun h => eq.trans h)
+  have no (z) : L (p z) ≠ a := fun h => eq (hit z h)
+  obtain ⟨M,keep,miss,_,reg⟩ := remove_colour ht L a pc ⟨_,no u⟩
+  refine ⟨Fin.cases (motive := fun _ : Fin (m+1) => Fin 4) a M,rfl,fun z => keep _ (no z),?_⟩
+  intro b
+  by_cases ab : a = b
+  · subst b
+    exact onlyLeaf _ miss
+  exact attach_class (reg b) (fun _ => Iff.rfl) (fun h => (ab h).elim)
+
+def sideTable {d : ℕ} (C : Fin n → Fin k → Fin 4) (p : Fin d → Fin n) (M : Fin k → Fin 4) :
+    Fin (d+1) → Fin k → Fin 4 :=
+  Fin.cases (motive := fun _ => Fin k → Fin 4) M (fun x => C (p x))
+
+lemma Marked.side {d : ℕ} (h : Marked C S P) (p : Fin d ↪ Fin n) (u : Fin d)
+    (inP : ∀ w, P (p w)) {M : Fin k → Fin 4}
+    (mk : ∀ j ∈ S, Marker C P j (M j)) : Compatible (sideTable C p M) S := by
+  classical
+  obtain ⟨m,T,t,L,r,ht,ok⟩ := h
+  let e : Fin (d+1) ↪ Fin (m+1) :=
+    { toFun := Fin.cases (motive := fun _ => Fin (m+1)) 0 (fun z => (t (p z)).succ)
+      inj' := by
+        intro x y
+        cases x using Fin.cases with
+        | zero =>
+          cases y using Fin.cases with
+          | zero => exact fun _ => rfl
+          | succ z => exact fun h => (Fin.succ_ne_zero _ h.symm).elim
+        | succ w =>
+          cases y using Fin.cases with
+          | zero => exact fun h => (Fin.succ_ne_zero _ h).elim
+          | succ z =>
+            intro eq
+            exact congrArg Fin.succ (p.injective (t.injective (Fin.succ_injective _ eq))) }
+  have one (j : Fin k) : ∃ F : Fin (m+1) → Fin 4, j ∈ S →
+      (∀ v, F (e v) = sideTable C p M v j) ∧
+        ∀ b, ((attachLeaf T r).induce {v | F v = b}).Preconnected := by
+    by_cases hj : j ∈ S
+    · have hit (z) (same : L (t (p z)) j = M j) : L r j = M j := by
+        have eq := ((ok j hj).1 _).symm.trans same
+        obtain ⟨x,y,hx,hy,ex,ey⟩ := (mk j hj).2 ⟨p z,inP z,eq⟩
+        exact ((ok j hj).2.2 x y hx hy (ex.trans ey.symm)).trans ex
+      obtain ⟨F,h0,rest,pc⟩ := marker_column ht (fun v => L v j) ((ok j hj).2.1)
+        r (M j) (fun z => t (p z)) u hit
+      refine ⟨F,fun _ => ⟨?_,pc⟩⟩
+      intro v
+      cases v using Fin.cases with
+      | zero => exact h0
+      | succ z => exact (rest z).trans ((ok j hj).1 _)
+    exact ⟨fun _ => 0,fun mem => (hj mem).elim⟩
+  exact ⟨m+1,attachLeaf T r,e,(fun v j => Classical.choose (one j) v),
+    attach_tree ht _,fun j => Classical.choose_spec (one j)⟩
+
+def BigSide (P : Fin n → Prop) := ∃ x y, P x ∧ P y ∧ x ≠ y
+
+
+/-- When all four labels occur on the augmented side, the marker agrees
+with every actual row on the far side in that column. -/
+lemma marker_forced {d : ℕ} {M : Fin k → Fin 4} {j : Fin k}
+    {p : Fin d ↪ Fin n} (inside : ∀ w, P (p w))
+    (mk : Marker C P j (M j)) (full : ∀ a, ∃ w, sideTable C p M w j = a)
+    {y : Fin n} (out : ¬ P y) : M j = C y j := by
+  obtain ⟨w,hw⟩ := full (C y j)
+  cases w using Fin.cases with
+  | zero => exact hw
+  | succ z => exact mk.1 _ ⟨p z,y,inside z,out,hw,rfl⟩
+
+lemma side_copy {d : ℕ} {M : Fin k → Fin 4} {p : Fin d ↪ Fin n}
+    (inside : ∀ w, P (p w)) {y : Fin n} (out : ¬ P y)
+    (mk : ∀ j ∈ S, Marker C P j (M j))
+    (full : ∀ j ∈ S, ∀ a, ∃ w, sideTable C p M w j = a)
+    (ok : Compatible C S) : Compatible (sideTable C p M) S := by
+  let f : Fin (d+1) ↪ Fin n :=
+    { toFun := Fin.cases (motive := fun _ => Fin n) y p
+      inj' := by
+        intro x z
+        cases x using Fin.cases with
+        | zero =>
+          cases z using Fin.cases with
+          | zero => exact fun _ => rfl
+          | succ v =>
+            change y = p v → _
+            intro eq
+            exact (out (eq.symm ▸ inside v)).elim
+        | succ u =>
+          cases z using Fin.cases with
+          | zero =>
+            change p u = y → _
+            intro eq
+            exact (out (eq ▸ inside u)).elim
+          | succ v => exact fun h => congrArg Fin.succ (p.injective h) }
+  obtain ⟨m,T,t,L,ht,h⟩ := project_rows ok f
+  refine ⟨m,T,t,L,ht,?_⟩
+  intro j hj
+  refine ⟨?_,(h j hj).2⟩
+  intro z
+  cases z using Fin.cases with
+  | zero =>
+    exact ((h j hj).1 0).trans (marker_forced inside (mk j hj) (full j hj) out).symm
+  | succ v => exact (h j hj).1 v.succ
+
+/-- A smaller marked side needs only the four-column tests if the
+five-column arity statement holds. A bad fifth test would copy back. -/
+lemma First.side_local (first : First C S) {b d : ℕ}
+    (bound : b = 5 ∨ (b = 4 ∧ FullArityAtFive))
+    {M : Fin k → Fin 4} {p : Fin d ↪ Fin n} (inside : ∀ w, P (p w))
+    {y : Fin n} (out : ¬ P y) (mk : ∀ j ∈ S, Marker C P j (M j))
+    (small : ∀ U ⊆ S, U.card ≤ b → Compatible (sideTable C p M) U)
+    (U : Finset (Fin k)) (sub : U ⊆ S) (size : U.card ≤ 5) :
+    Compatible (sideTable C p M) U := by
+  rcases bound with rfl | ⟨rfl,arity⟩
+  · exact small U sub size
+  by_contra bad
+  obtain ⟨V,vs,crit⟩ := critical_subset bad
+  have le := (Finset.card_le_card vs).trans size
+  have big : 4 < V.card := by
+    by_contra! low
+    exact crit.1 (small V (vs.trans sub) low)
+  have full := arity _ _ _ _ crit (by omega)
+  have ok := first.critical.smaller (vs.trans sub) (lt_of_le_of_lt le first.large)
+  exact crit.1 (side_copy inside out (fun j hj => mk j (sub (vs hj))) full ok)
+
+lemma First.build_side (first : First C S) (left : BigSide P) (right : BigSide (fun z => ¬ P z))
+    {b : ℕ} (bound : b = 5 ∨ (b = 4 ∧ FullArityAtFive))
+    (expose : ∀ U ⊆ S, U.card ≤ b → Marked C U P) : Pointed C S P := by
+  classical
+  obtain ⟨x,_,hx,_⟩ := left
+  obtain ⟨y,z,hy,hz,ne⟩ := right
+  let d := Fintype.card (Subtype P)
+  let e := Fintype.equivFin (Subtype P)
+  let p := e.symm.toEmbedding.trans (Function.Embedding.subtype P)
+  have big : 1 < Fintype.card {w // ¬ P w} :=
+    Fintype.one_lt_card_iff_nontrivial.mpr
+      ⟨⟨⟨y,hy⟩,⟨z,hz⟩,fun h => ne (congrArg Subtype.val h)⟩⟩
+  rw [Fintype.card_subtype_compl,Fintype.card_fin] at big
+  change 1 < n - d at big
+  have lt : d + 1 < n := by omega
+  obtain ⟨M,mk⟩ := choose_markers (by rcases bound with rfl | ⟨rfl,_⟩ <;> decide : 1 ≤ b) ⟨y,hy⟩ expose
+  have whole : Compatible (sideTable C p M) S := by
+    by_contra bad
+    refine first.lessRows lt _ ⟨bad,?_⟩
+    refine first.side_local bound (fun w => (e.symm w).property) hy mk ?_
+    intro U sub size
+    exact (expose U sub size).side p (e ⟨x,hx⟩) (fun w => (e.symm w).property)
+      (fun j hj => mk j (sub hj))
+  obtain ⟨m,T,t,L,ht,ok⟩ := whole
+  let f := (Fin.succEmb d).trans t
+  have one (j : Fin k) : ∃ F : Fin m → Fin 4, j ∈ S →
+      (∀ w : Subtype P, F (f (e w)) = C w j) ∧
+      (∀ v, ∃ w : Subtype P, F v = C w j) ∧
+      (∀ a, (T.induce {v | F v = a}).Preconnected) ∧
+      ∀ z w, P z → ¬ P w → C z j = C w j → F (t 0) = C z j := by
+    by_cases hj : j ∈ S
+    · have data (w : Subtype P) : L (f (e w)) j = C w j := by
+        have eq : p (e w) = w.val := congrArg Subtype.val (e.symm_apply_apply w)
+        exact ((ok j hj).1 (e w).succ).trans (congrArg (fun i => C i j) eq)
+      obtain ⟨F,keep,ran,pc,stay⟩ := normalise_column ht f (e ⟨x,hx⟩)
+        (fun v => L v j) ((ok j hj).2)
+      refine ⟨F,fun _ => ⟨fun w => (keep _).trans (data w),?_,pc,?_⟩⟩
+      · intro v
+        obtain ⟨w,eq⟩ := ran v
+        exact ⟨e.symm w,eq.trans ((ok j hj).1 w.succ)⟩
+      · intro u v pu nv eq
+        have me := (mk j hj).1 (C u j) ⟨u,v,pu,nv,rfl,eq.symm⟩
+        have he : L (t 0) j = C u j := ((ok j hj).1 0).trans me
+        exact (stay (t 0) (e ⟨u,pu⟩) (he.trans (data ⟨u,pu⟩).symm)).trans he
+    exact ⟨fun _ => 0,fun h => (hj h).elim⟩
+  exact ⟨m,T,e.toEmbedding.trans f,(fun v j => Classical.choose (one j) v),t 0,ht,
+    fun j => Classical.choose_spec (one j)⟩
+
+
+
+
+lemma Marked.restrict {U : Finset (Fin k)} (h : Marked C S P) (sub : U ⊆ S) :
+    Marked C U P := by
+  obtain ⟨m,T,t,L,r,ht,ok⟩ := h
+  exact ⟨m,T,t,L,r,ht,fun j hj => ok j (sub hj)⟩
+
+/-- A nontrivial split cannot have a common marking point on every small test. -/
+theorem First.no_marked (first : First C S) (left : BigSide P)
+    (right : BigSide (fun z => ¬ P z)) {b : ℕ}
+    (bound : b = 5 ∨ (b = 4 ∧ FullArityAtFive))
+    (expose : ∀ U ⊆ S, U.card ≤ b → Marked C U P) : False := by
+  have ll : BigSide (fun z => ¬ ¬ P z) := by
+    obtain ⟨u,v,hu,hv,d⟩ := left
+    exact ⟨u,v,not_not.mpr hu,not_not.mpr hv,d⟩
+  exact first.critical.1 (glue_points (first.build_side left right bound expose)
+    (first.build_side right ll bound (fun U hu size => (expose U hu size).flip)))
+
+/-- The same split can be marked after at most five distinct omissions,
+or four under the five-column arity hypothesis. -/
+theorem First.marked_bound (first : First C S) (left : BigSide P)
+    (right : BigSide (fun z => ¬ P z)) {b : ℕ}
+    (bound : b = 5 ∨ (b = 4 ∧ FullArityAtFive)) (D : Finset (Fin k))
+    (expose : ∀ i ∈ D, Marked C (S.erase i) P) : D.card ≤ b := by
+  by_contra! big
+  apply first.no_marked left right bound
+  intro U sub le
+  obtain ⟨i,hi,hu⟩ := Finset.exists_mem_notMem_of_card_lt_card (lt_of_le_of_lt le big)
+  exact (expose i hi).restrict (Finset.subset_erase.mpr ⟨sub,hu⟩)
+
+end Markers
+
+
+section Cuts
+
+open SimpleGraph
+
+variable {m : ℕ} {T : SimpleGraph (Fin m)} {L : Fin m → Fin 4}
+    {x y : Fin m} {B : Finset (Fin m)}
+
+/-- The side containing x after deleting the edge from x to y. -/
+noncomputable def shore (T : SimpleGraph (Fin m)) (x y : Fin m) : Finset (Fin m) := by
+  classical
+  exact Finset.univ.filter (fun z => (T.deleteEdges {s(x,y)}).Reachable x z)
+
+lemma mem_shore {z : Fin m} : z ∈ shore T x y ↔ (T.deleteEdges {s(x,y)}).Reachable x z := by
+  classical
+  simp [shore]
+
+lemma shore_self : x ∈ shore T x y := mem_shore.mpr .rfl
+
+lemma shore_far (ht : T.IsAcyclic) (e : T.Adj x y) : y ∉ shore T x y :=
+  fun h => isBridge_iff.mp (isAcyclic_iff_forall_adj_isBridge.mp ht e) (mem_shore.mp h)
+
+lemma shore_exit (ht : T.IsAcyclic) (e : T.Adj x y)
+    {z w : Fin m} (adj : T.Adj z w) (hz : z ∈ shore T x y) (hw : w ∉ shore T x y) :
+    z = x ∧ w = y := by
+  have eq : s(z,w) = s(x,y) := by
+    by_contra ne
+    have step : (T.deleteEdges {s(x,y)}).Adj z w :=
+      deleteEdges_adj.mpr ⟨adj,fun mem => ne (Set.mem_singleton_iff.mp mem)⟩
+    exact hw (mem_shore.mpr ((mem_shore.mp hz).trans step.reachable))
+  rcases Sym2.eq_iff.mp eq with a | ⟨a,_⟩
+  · exact a
+  · exact (shore_far ht e (a ▸ hz)).elim
+
+lemma colour_shore (pc : ∀ a, (T.induce {v | L v = a}).Preconnected)
+    (ne : L x ≠ L y) {z : Fin m} (eq : L z = L x) : z ∈ shore T x y := by
+  have reg : Region T (fun v => L v = L x) :=
+    fun _ _ hu hv => within_reach (pc _) hu hv
+  exact mem_shore.mpr (bypass reg (Ne.symm ne) rfl eq)
+
+/-- A colour change strictly inside a shore yields a smaller shore if
+the initial vertex has the colour of the old boundary. -/
+lemma shrink_shore (ht : T.IsAcyclic) (e : T.Adj x y)
+    (pc : ∀ a, (T.induce {v | L v = a}).Preconnected)
+    {z w : Fin m} (adj : (T.deleteEdges {s(x,y)}).Adj z w)
+    (hz : z ∈ shore T x y) (eq : L z = L x) (ne : L w ≠ L x) :
+    shore T w z ⊂ shore T x y := by
+  have tw := (deleteEdges_adj.mp adj).1
+  have far : x ∉ shore T w z := by
+    intro hx
+    have zx := mem_shore.mp (colour_shore pc (show L z ≠ L w by rw [eq]; exact ne.symm) eq.symm)
+    rw [Sym2.eq_swap (a := z) (b := w)] at zx
+    exact shore_far ht tw.symm (mem_shore.mpr ((mem_shore.mp hx).trans zx.symm))
+  refine ⟨?_,fun sub => far (sub shore_self)⟩
+  intro a ha
+  have hw : w ∈ shore T x y := mem_shore.mpr ((mem_shore.mp hz).trans adj.reachable)
+  refine (reach_closed (mem_shore.mp ha)
+    (fun v => v ∈ shore T w z ∧ v ∈ shore T x y) ⟨shore_self,hw⟩ ?_).2
+  intro u v uv h
+  refine ⟨mem_shore.mpr ((mem_shore.mp h.1).trans uv.reachable),?_⟩
+  by_contra nv
+  have ux := (shore_exit ht e (deleteEdges_adj.mp uv).1 h.2 nv).1
+  exact far (ux ▸ h.1)
+
+
+def Tip (T : SimpleGraph (Fin m)) (L : Fin m → Fin 4) (a : Fin 4) :=
+  ∃ x y, T.Adj x y ∧ L x = a ∧ ∀ z, z ∈ shore T x y ↔ L z = a
+
+/-- Minimize a changing edge's near side. At the minimum its entire
+near side must have a single colour. -/
+theorem find_tip (ht : T.IsAcyclic)
+    (pc : ∀ a, (T.induce {v | L v = a}).Preconnected)
+    (e : T.Adj x y) (ne : L x ≠ L y) :
+    ∃ z ∈ shore T x y, Tip T L (L z) := by
+  classical
+  let F := (shore T x y).powerset.filter (fun U => ∃ u v, T.Adj u v ∧
+    L u ≠ L v ∧ U = shore T u v)
+  have mem : shore T x y ∈ F := Finset.mem_filter.mpr
+    ⟨Finset.mem_powerset.mpr (by rfl),x,y,e,ne,rfl⟩
+  obtain ⟨U,hu,small⟩ := Finset.exists_min_image F Finset.card ⟨_,mem⟩
+  obtain ⟨sub,u,v,uv,dif,rfl⟩ := Finset.mem_filter.mp hu
+  have inc := Finset.mem_powerset.mp sub
+  refine ⟨u,inc shore_self,u,v,uv,rfl,fun t => ⟨?_,fun eq => colour_shore pc dif eq⟩⟩
+  intro h
+  refine (reach_closed (mem_shore.mp h)
+    (fun z => z ∈ shore T u v ∧ L z = L u) ⟨shore_self,rfl⟩ ?_).2
+  intro z w adj p
+  refine ⟨mem_shore.mpr ((mem_shore.mp p.1).trans adj.reachable),?_⟩
+  by_contra diff
+  have ss := shrink_shore ht uv pc adj p.1 p.2 diff
+  apply (Finset.card_lt_card ss).not_ge
+  apply small
+  exact Finset.mem_filter.mpr ⟨Finset.mem_powerset.mpr (ss.1.trans inc),
+    w,z,(deleteEdges_adj.mp adj).1.symm,fun h => diff (h.trans p.2),rfl⟩
+
+
+/-- A connected state meeting both shores must pass through the near endpoint. -/
+lemma touches_boundary {P : Fin m → Prop} (pc : (T.induce {v | P v}).Preconnected)
+    {z w : Fin m} (hz : z ∈ shore T x y) (hw : w ∉ shore T x y)
+    (pz : P z) (pw : P w) : P x := by
+  by_contra no
+  have reg : Region T P := fun _ _ hu hv => within_reach pc hu hv
+  have zw := bypass (x := y) reg no pz pw
+  rw [Sym2.eq_swap (a := y) (b := x)] at zw
+  exact hw (mem_shore.mpr ((mem_shore.mp hz).trans zw))
+
+lemma opposite_shore (ht : T.IsAcyclic) (e : T.Adj x y)
+    {w : Fin m} (hw : w ∈ shore T y x) : w ∉ shore T x y := by
+  intro also
+  have rev := mem_shore.mp hw
+  rw [Sym2.eq_swap (a := y) (b := x)] at rev
+  exact shore_far ht e (mem_shore.mpr ((mem_shore.mp also).trans rev.symm))
+
+theorem two_tips (ht : T.IsTree) (pc : ∀ a, (T.induce {v | L v = a}).Preconnected)
+    (diff : L x ≠ L y) :
+    ∃ a b, a ≠ b ∧ Tip T L a ∧ Tip T L b := by
+  have step : ∃ u v, T.Adj u v ∧ L u ≠ L v := by
+    by_contra! no
+    exact diff (reach_closed (ht.connected.preconnected x y) (fun z => L x = L z)
+      rfl (fun u v uv h => h.trans (no u v uv)))
+  obtain ⟨u,v,e,ne⟩ := step
+  obtain ⟨z,hz,p⟩ := find_tip ht.isAcyclic pc e ne
+  obtain ⟨w,hw,q⟩ := find_tip ht.isAcyclic pc e.symm ne.symm
+  refine ⟨L z,L w,?_,p,q⟩
+  intro eq
+  have a := touches_boundary (pc (L z)) hz (opposite_shore ht.isAcyclic e hw) rfl eq.symm
+  have b := touches_boundary (pc (L z)) hw (opposite_shore ht.isAcyclic e.symm hz) eq.symm rfl
+  exact ne (a.trans b.symm)
+
+end Cuts
+
+section CountTips
+
+open SimpleGraph
+
+variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
+    {i : Fin k}
+
+def SeenTip (C : Fin n → Fin k → Fin 4) (S : Finset (Fin k)) (i : Fin k) (a : Fin 4) :=
+  (∃ x, C x i = a) ∧ Marked C S (fun x => C x i = a)
+
+theorem Compatible.two_tips (disp : Compatible C S) (hi : i ∈ S)
+    {u v : Fin n} (diff : C u i ≠ C v i) :
+    ∃ a b, a ≠ b ∧ SeenTip C S i a ∧ SeenTip C S i b := by
+  obtain ⟨m,T,t,L,ht,ok⟩ := disp
+  obtain ⟨M,keep,ran,pc,_⟩ := normalise_column ht t u (fun w => L w i) (ok i hi).2
+  have data (z) : M (t z) = C z i := (keep _).trans ((ok i hi).1 z)
+  have one (a) (p : Tip T M a) : SeenTip C S i a := by
+    obtain ⟨x,y,_,same,cut⟩ := p
+    obtain ⟨z,hz⟩ := ran x
+    refine ⟨⟨z,((ok i hi).1 z).symm.trans (hz.symm.trans same)⟩,m,T,t,L,x,ht,?_⟩
+    intro j hj
+    refine ⟨(ok j hj).1,(ok j hj).2,?_⟩
+    intro r s hr hs eq
+    have near := (cut (t r)).mpr ((data r).trans hr)
+    have far : t s ∉ shore T x y := fun h => hs ((data s).symm.trans ((cut _).mp h))
+    exact touches_boundary (P := fun v => L v j = C r j) ((ok j hj).2 (C r j)) near far
+      ((ok j hj).1 r) (((ok j hj).1 s).trans eq.symm)
+  have ne : M (t u) ≠ M (t v) := by rw [data,data]; exact diff
+  obtain ⟨a,b,d,p,q⟩ := Bio.perfect_phylogeny_local_obstructions_four_states.two_tips ht pc ne
+  exact ⟨a,b,d,one a p,one b q⟩
+
+
+/-- Every observed label has at least two rows if the column has no
+singleton, and the other side always has two by criticality. -/
+lemma First.tip_budget (h : First C S) (hi : i ∈ S)
+    {b : ℕ} (bound : b = 5 ∨ (b = 4 ∧ FullArityAtFive))
+    (a : Fin 4) (ns : ∀ x, C x i = a → ¬ Alone C x i) (D : Finset (Fin k))
+    (tips : ∀ d ∈ D, SeenTip C (S.erase d) i a) : D.card ≤ b := by
+  by_cases ex : D.Nonempty
+  · obtain ⟨d,hd⟩ := ex
+    obtain ⟨x,hx⟩ := (tips d hd).1
+    have nn := ns x hx
+    unfold Alone at nn
+    push Not at nn
+    obtain ⟨y,hy,yx⟩ := nn
+    have left : BigSide (fun z => C z i = a) := ⟨y,x,hy.trans hx,hx,yx⟩
+    have right : BigSide (fun z => ¬ C z i = a) := by
+      obtain ⟨u,v,r,s,uv,rs,p,q,ne⟩ := h.critical.two_large hi
+      by_cases eq : C u i = a
+      · have diff : C r i ≠ a := fun e => ne (eq.trans e.symm)
+        exact ⟨r,s,diff,fun e => diff (q.trans e),rs⟩
+      exact ⟨u,v,eq,fun e => eq (p.trans e),uv⟩
+    exact h.marked_bound left right bound D (fun j hj => (tips j hj).2)
+  · simp [Finset.not_nonempty_iff_eq_empty.mp ex]
+
+/-- Count the observed end states in the deletion displays. Each deletion
+retaining i contributes at least two. A separate upper bound may be used
+for each label. -/
+theorem First.tip_count (h : First C S) (hi : i ∈ S) (price : Fin 4 → ℕ)
+    (upper : ∀ a, ∀ D ⊆ S.erase i, (∀ d ∈ D, SeenTip C (S.erase d) i a) →
+      D.card ≤ price a) : (S.card - 1) * 2 ≤ ∑ a, price a := by
+  classical
+  let R (d : Fin k) (a : Fin 4) := SeenTip C (S.erase d) i a
+  let A : Finset (Fin 4) := Finset.univ
+  let D := S.erase i
+  have low (d) (hd : d ∈ D) : 2 ≤ ∑ a ∈ A, if R d a then 1 else (0 : ℕ) := by
+    obtain ⟨ne,mem⟩ := Finset.mem_erase.mp hd
+    obtain ⟨u,_,v,_,_,_,_,_,diff⟩ := h.critical.two_large hi
+    obtain ⟨a,b,ab,pa,pb⟩ := (h.critical.2 d mem).two_tips
+      (Finset.mem_erase.mpr ⟨ne.symm,hi⟩) diff
+    rw [← Finset.card_filter]
+    exact Finset.one_lt_card.mpr ⟨a,Finset.mem_filter.mpr ⟨Finset.mem_univ _,pa⟩,
+      b,Finset.mem_filter.mpr ⟨Finset.mem_univ _,pb⟩,ab⟩
+  have high (a) (_ : a ∈ A) : (∑ d ∈ D, if R d a then 1 else (0 : ℕ)) ≤ price a := by
+    rw [← Finset.card_filter]
+    exact upper a _ (fun d hd => (Finset.mem_filter.mp hd).1) (fun d hd => (Finset.mem_filter.mp hd).2)
+  have cnt := Finset.sum_le_sum low
+  rw [Finset.sum_comm (s := D) (t := A)] at cnt
+  have bound := cnt.trans (Finset.sum_le_sum high)
+  simpa [D,A,Finset.card_erase_of_mem hi] using bound
+
+theorem First.no_singleton_bound (h : First C S) (hi : i ∈ S)
+    (ns : ∀ x, ¬ Alone C x i) {b : ℕ}
+    (budget : b = 5 ∨ (b = 4 ∧ FullArityAtFive)) : S.card ≤ 2*b + 1 := by
+  have cnt := h.tip_count hi (fun _ => b)
+    (fun a D _ => h.tip_budget hi budget a (fun x _ => ns x) D)
+  simp at cnt
+  omega
+
+/-- Every first failure has 6 to 13 selected columns and at most 37 rows.
+This is a bound on the size of a witness to failure of five-locality. -/
+theorem First.box (h : First C S) : S.card ≤ 13 ∧ n ≤ 37 := by
+  have cap : S.card ≤ 13 := by
+    by_contra! big
+    obtain ⟨i,hi⟩ := Finset.card_pos.mp (show 0 < S.card by omega)
+    have limit := h.no_singleton_bound hi (fun _ => h.no_singleton hi (.inl big)) (.inl (rfl : 5 = 5))
+    omega
+  have rows := h.linear_bound
+  exact ⟨cap,by omega⟩
+
+theorem First.box_of_arity (h : First C S) (arity : FullArityAtFive) :
+    S.card ≤ 10 ∧ n ≤ 28 := by
+  have cap : S.card ≤ 10 := by
+    by_contra! big
+    obtain ⟨i,hi⟩ := Finset.card_pos.mp (show 0 < S.card by omega)
+    have limit := h.no_singleton_bound hi (fun _ => h.no_singleton hi (.inr ⟨big,arity⟩))
+      (.inr ⟨rfl,arity⟩)
+    omega
+  have rows := h.linear_bound
+  exact ⟨cap,by omega⟩
+
+end CountTips
+
+
+section TestBox
+
+variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
+
+/-- Duplicate an existing row as often as needed. No label has to be missing. -/
+lemma Critical.repeat_rows (h : Critical C S) (ne : S.Nonempty) {m : ℕ} (le : n ≤ m) :
+    ∃ D : Fin m → Fin k → Fin 4, Critical D S := by
+  induction m, le using Nat.le_induction with
+  | base => exact ⟨C,h⟩
+  | succ m _ ih =>
+    obtain ⟨E,he⟩ := ih
+    obtain ⟨i,hi⟩ := ne
+    obtain ⟨u,_⟩ := he.two_large hi
+    let D := Fin.cases (motive := fun _ : Fin (m+1) => Fin k → Fin 4) (E u) E
+    have drop : (fun z => D ((0 : Fin (m+1)).succAbove z)) = E := by
+      funext z
+      simp [D]
+    refine ⟨D,?_,?_⟩
+    · intro disp
+      exact he.1 (project_rows disp (Fin.succEmb m))
+    intro j hj
+    apply restore_copy 0 u
+    · intro r _
+      simp [D]
+    rw [drop]
+    exact he.2 j hj
+
+lemma cover_columns (ne : S.Nonempty) {l : ℕ} (le : S.card ≤ l) :
+    ∃ f : Fin l → Fin k, Finset.univ.image f = S := by
+  classical
+  obtain ⟨i,hi⟩ := ne
+  let _ : Nonempty S := ⟨⟨i,hi⟩⟩
+  let inj := S.equivFin.toEmbedding.trans (Fin.castLEEmb le)
+  let g := Function.invFun inj
+  have back : Function.LeftInverse g inj := Function.leftInverse_invFun inj.injective
+  refine ⟨fun j => (g j).val,?_⟩
+  ext j
+  constructor
+  · intro hj
+    obtain ⟨q,_,rfl⟩ := Finset.mem_image.mp hj
+    exact (g q).property
+  · intro hj
+    exact Finset.mem_image.mpr ⟨inj ⟨j,hj⟩,Finset.mem_univ _,
+      congrArg Subtype.val (back ⟨j,hj⟩)⟩
+
+/-- One rectangular test for the upper bound. Entries, rows and columns
+may repeat. Compatibility still allows arbitrary finite display trees. -/
+def BoxTest (r c : ℕ) : Prop :=
+  ∀ D : Fin r → Fin c → Fin 4,
+    (∀ U : Finset (Fin c), U.card ≤ 5 → Compatible D U) →
+      Compatible D Finset.univ
+
+lemma First.refutes_box (h : First C S) {r l : ℕ} (rows : n ≤ r) (cols : S.card ≤ l+1) :
+    ¬ BoxTest r (l+1) := by
+  intro test
+  have big := h.large
+  have ne := Finset.card_pos.mp (show 0 < S.card by omega)
+  obtain ⟨D,crit⟩ := h.critical.repeat_rows ne rows
+  obtain ⟨f,eq⟩ := cover_columns ne cols
+  have ok : Compatible (fun x j => D x (f j)) Finset.univ := by
+    apply test
+    intro U le
+    apply select_positive.mpr
+    apply crit.smaller
+    · rw [← eq]
+      exact Finset.image_mono f (Finset.subset_univ U)
+    · exact lt_of_le_of_lt (Finset.card_image_le.trans le) big
+  rw [select_positive,eq] at ok
+  exact crit.1 ok
+
+/-- Exact reduction of five-locality to one size, with no arity hypothesis.
+The right-hand test is an outstanding obligation. -/
+theorem upper_iff_37_by_13 : Locality 5 ↔ BoxTest 37 13 := by
+  constructor
+  · exact fun loc => loc 37 13
+  intro test
+  apply locality_iff_no_first.mpr
+  intro m l D U h
+  exact h.refutes_box h.box.2 h.box.1 test
+
+theorem exact_iff_37_by_13 : (Locality 5 ∧ ¬ Locality 4) ↔ BoxTest 37 13 :=
+  ⟨fun h => upper_iff_37_by_13.mp h.1, fun test => ⟨upper_iff_37_by_13.mpr test,lower_bound⟩⟩
+
+/-- The smaller box requires a separate theorem about five columns. -/
+theorem upper_iff_28_by_10 (arity : TwelveByFive) : Locality 5 ↔ BoxTest 28 10 := by
+  constructor
+  · exact fun loc => loc 28 10
+  intro test
+  apply locality_iff_no_first.mpr
+  intro m l D U h
+  obtain ⟨cols,rows⟩ := h.box_of_arity (arity_iff_twelve_by_five.mpr arity)
+  exact h.refutes_box rows cols test
+
+end TestBox
+
+
+section QuotientTree
+
+open SimpleGraph
+
+variable {m c k : ℕ} {T : SimpleGraph (Fin m)} {f : Fin m → Fin c}
+    {S : Finset (Fin k)} {L : Fin m → Fin k → Fin 4}
+
+/-- Identify vertices with the same selected tuple, dropping loops. -/
+def collapsed (T : SimpleGraph (Fin m)) (f : Fin m → Fin c) : SimpleGraph (Fin c) where
+  Adj a b := a ≠ b ∧ ∃ u v, T.Adj u v ∧ f u = a ∧ f v = b
+  symm := ⟨by
+    rintro _ _ ⟨ne,u,v,e,hu,hv⟩
+    exact ⟨ne.symm,v,u,e.symm,hv,hu⟩⟩
+  loopless := ⟨fun _ h => h.1 rfl⟩
+
+lemma collapse_connected (ht : T.Connected) (onto : Function.Surjective f) :
+    (collapsed T f).Connected := by
+  obtain ⟨u⟩ := ht.nonempty
+  let _ : Nonempty (Fin c) := ⟨f u⟩
+  refine ⟨?_⟩
+  intro a b
+  obtain ⟨x,rfl⟩ := onto a
+  obtain ⟨y,rfl⟩ := onto b
+  apply reach_closed (ht.preconnected x y)
+    (fun z => (collapsed T f).Reachable (f x) (f z)) .rfl
+  intro z w e h
+  by_cases eq : f z = f w
+  · rwa [← eq]
+  have step : (collapsed T f).Adj (f z) (f w) := ⟨eq,z,w,e,rfl,rfl⟩
+  exact h.trans step.reachable
+
+lemma collapse_class (onto : Function.Surjective f)
+    {P : Fin m → Prop} {Q : Fin c → Prop}
+    (h : (T.induce {v | P v}).Preconnected) (eq : ∀ v, Q (f v) ↔ P v) :
+    ((collapsed T f).induce {v | Q v}).Preconnected := by
+  rintro ⟨a,ha⟩ ⟨b,hb⟩
+  obtain ⟨x,rfl⟩ := onto a
+  obtain ⟨y,rfl⟩ := onto b
+  let F : {v | P v} → {v | Q v} := fun z => ⟨f z.val,(eq z.val).mpr z.property⟩
+  let r : {v | P v} := ⟨x,(eq x).mp ha⟩
+  let s : {v | P v} := ⟨y,(eq y).mp hb⟩
+  apply reach_closed (h r s)
+    (fun z => ((collapsed T f).induce {v | Q v}).Reachable (F r) (F z)) .rfl
+  intro z w e p
+  by_cases same : f z.val = f w.val
+  · have fw : F z = F w := Subtype.ext same
+    rwa [← fw]
+  have step : ((collapsed T f).induce {v | Q v}).Adj (F z) (F w) :=
+    induce_adj.mpr ⟨same,z.val,w.val,induce_adj.mp e,rfl,rfl⟩
+  exact p.trans step.reachable
+
+/-- A state cannot occur on both sides of an edge at which this
+character changes. The assertion includes unobserved internal vertices. -/
+lemma shore_constant {x y z w : Fin m} {M : Fin m → Fin 4}
+    (pc : ∀ a, (T.induce {v | M v = a}).Preconnected)
+    (dif : M x ≠ M y) (hz : z ∈ shore T x y) (same : M z = M w) :
+    w ∈ shore T x y := by
+  by_contra no
+  have a := touches_boundary (pc (M z)) hz no rfl same.symm
+  have reg : Region T (fun v => M v = M z) :=
+    fun _ _ h g => within_reach (pc _) h g
+  have skip := bypass (x := x) (y := y) reg (fun e => dif (a.trans e.symm)) rfl same.symm
+  exact no (mem_shore.mpr ((mem_shore.mp hz).trans skip))
+
+/-- Every quotient edge remains a bridge. Its original cut is saturated
+by tuple fibres using any one character that changes across the edge. -/
+theorem collapse_tree (ht : T.IsTree) (onto : Function.Surjective f)
+    (pc : ∀ j ∈ S, ∀ a, (T.induce {v | L v j = a}).Preconnected)
+    (kernel : ∀ x y, f x = f y ↔ ∀ j ∈ S, L x j = L y j) :
+    (collapsed T f).IsTree := by
+  refine ⟨collapse_connected ht.connected onto,isAcyclic_iff_forall_adj_isBridge.mpr ?_⟩
+  intro a b edge
+  obtain ⟨ne,x,y,e,rfl,rfl⟩ := edge
+  have diff : ∃ j ∈ S, L x j ≠ L y j := by
+    by_contra! no
+    exact ne ((kernel x y).mpr no)
+  obtain ⟨j,hj,dif⟩ := diff
+  let P (a : Fin c) := ∃ z ∈ shore T x y, f z = a
+  have sat {z} (h : P (f z)) : z ∈ shore T x y := by
+    obtain ⟨w,hw,eq⟩ := h
+    exact shore_constant (pc j hj) dif hw ((kernel w z).mp eq j hj)
+  apply isBridge_iff.mpr
+  intro path
+  apply shore_far ht.isAcyclic e
+  apply sat
+  apply reach_closed path P ⟨x,shore_self,rfl⟩
+  intro u v adj p
+  obtain ⟨⟨_,z,w,zw,rfl,rfl⟩,skip⟩ := deleteEdges_adj.mp adj
+  refine ⟨w,?_,rfl⟩
+  by_contra hw
+  obtain ⟨ex,ey⟩ := shore_exit ht.isAcyclic e zw (sat p) hw
+  exact skip (Set.mem_singleton_iff.mpr (by rw [ex,ey]))
+
+
+/-- A small display certificate. Different rows may point to the same
+vertex. They can be made distinct by attaching pendant copies. -/
+def SmallDisplay {n k : ℕ} (C : Fin n → Fin k → Fin 4) (S : Finset (Fin k)) : Prop :=
+  ∃ c ≤ 3 * S.card + 1, ∃ (H : SimpleGraph (Fin c)) (t : Fin n → Fin c)
+    (M : Fin c → Fin k → Fin 4), H.IsTree ∧
+    ∀ j ∈ S, (∀ z, M (t z) j = C z j) ∧
+      ∀ a, (H.induce {v | M v j = a}).Preconnected
+
+variable {n : ℕ} {C : Fin n → Fin k → Fin 4}
+
+theorem Compatible.small_display (ok : Compatible C S) : SmallDisplay C S := by
+  classical
+  obtain ⟨d,G,t,N,ht,h⟩ := ok
+  let tuple := fun v => fun j : S => N v j
+  let A := Finset.univ.image tuple
+  let e := A.equivFin
+  let f : Fin d → Fin A.card := fun v => e ⟨tuple v,
+    Finset.mem_image_of_mem _ (Finset.mem_univ v)⟩
+  have onto : Function.Surjective f := by
+    intro b
+    obtain ⟨⟨a,ha⟩,rfl⟩ := e.surjective b
+    obtain ⟨v,_,rfl⟩ := Finset.mem_image.mp ha
+    exact ⟨v,rfl⟩
+  have ker (x y) : f x = f y ↔ ∀ j ∈ S, N x j = N y j := by
+    constructor
+    · intro eq j hj
+      have same : tuple x = tuple y := congrArg Subtype.val (e.injective eq)
+      exact congrFun same ⟨j,hj⟩
+    · intro eq
+      exact congrArg e (Subtype.ext (funext (fun i => eq i i.property)))
+  have pc := fun j hj => (h j hj).2
+  let M := fun b => N (Function.surjInv onto b)
+  have data (z) (j) (hj : j ∈ S) : M (f z) j = N z j :=
+    (ker _ z).mp (Function.surjInv_eq onto (f z)) j hj
+  refine ⟨A.card,(projection_count ht S N pc).1,collapsed G f,fun z => f (t z),M,
+    collapse_tree ht onto pc ker,?_⟩
+  intro j hj
+  refine ⟨fun z => (data _ j hj).trans ((h j hj).1 z),?_⟩
+  intro a
+  exact collapse_class onto (pc j hj a) (fun v => by rw [data v j hj])
+
+lemma duplicate_positions (ht : T.IsTree)
+    (pc : ∀ j ∈ S, ∀ a, (T.induce {v | L v j = a}).Preconnected) (t : Fin n → Fin m) :
+    ∃ d, d = m + n ∧ ∃ (H : SimpleGraph (Fin d)) (p : Fin m → Fin d)
+      (q : Fin n ↪ Fin d) (N : Fin d → Fin k → Fin 4), H.IsTree ∧
+      (∀ v, N (p v) = L v) ∧ (∀ z, N (q z) = L (t z)) ∧
+        ∀ j ∈ S, ∀ a, (H.induce {v | N v j = a}).Preconnected := by
+  induction n with
+  | zero =>
+    exact ⟨m,rfl,T,id,⟨Fin.elim0,fun {z} => Fin.elim0 z⟩,L,ht,fun _ => rfl,
+      fun z => Fin.elim0 z,pc⟩
+  | succ n ih =>
+    obtain ⟨d,sz,H,p,q,N,tree,old,rows,reg⟩ := ih (fun z => t z.succ)
+    let r := p (t 0)
+    let K := Fin.cases (motive := fun _ : Fin (d+1) => Fin k → Fin 4) (N r) N
+    refine ⟨d+1,by omega,attachLeaf H r,fun v => (p v).succ,newTaxa 0 q,K,
+      attach_tree tree _,old,?_,?_⟩
+    · intro z
+      cases z using Fin.cases with
+      | zero =>
+        change K ((0 : Fin (n+1)).insertNth (α := fun _ => Fin (d+1)) 0
+          (fun i => (q i).succ) 0) = _
+        rw [Fin.insertNth_apply_same]
+        exact old _
+      | succ z =>
+        have eq : newTaxa 0 q z.succ = (q z).succ := by
+          change (0 : Fin (n+1)).insertNth (α := fun _ => Fin (d+1)) 0
+            (fun i => (q i).succ) z.succ = _
+          simp
+        rw [eq]
+        exact rows z
+    · intro j hj a
+      exact attach_class (reg j hj a) (fun _ => Iff.rfl) (fun h => h)
+
+theorem compatible_iff_small_display : Compatible C S ↔ SmallDisplay C S := by
+  refine ⟨Compatible.small_display,?_⟩
+  rintro ⟨d,_,H,t,M,ht,h⟩
+  obtain ⟨b,_,G,p,q,N,tree,_,rows,reg⟩ :=
+    duplicate_positions ht (L := M) (S := S) (fun j hj => (h j hj).2) t
+  exact ⟨b,G,q,N,tree,fun j hj => ⟨fun z => by rw [rows]; exact (h j hj).1 z,reg j hj⟩⟩
+
+end QuotientTree
+
+
+section FiniteTests
+
+open SimpleGraph
+
+/-- A reachability check by closed subsets, valid also on empty induced graphs. -/
+def closedReach {V : Type} (G : SimpleGraph V) (x y : V) :=
+  ∀ W : Finset V, x ∈ W → (∀ u v, G.Adj u v → u ∈ W → v ∈ W) → y ∈ W
+
+lemma closedReach_iff {V : Type} [Fintype V] (G : SimpleGraph V) (x y : V) :
+    closedReach G x y ↔ G.Reachable x y := by
+  classical
+  constructor
+  · intro h
+    let W := Finset.univ.filter (G.Reachable x)
+    have hy := h W (Finset.mem_filter.mpr ⟨Finset.mem_univ _,.rfl⟩)
+      (fun _ _ e hu => Finset.mem_filter.mpr ⟨Finset.mem_univ _,
+        (Finset.mem_filter.mp hu).2.trans e.reachable⟩)
+    exact (Finset.mem_filter.mp hy).2
+  · intro h W hx step
+    exact reach_closed h (fun v => v ∈ W) hx step
+
+variable {V : Type} [Fintype V] [DecidableEq V] (G : SimpleGraph V) [DecidableRel G.Adj]
+
+def checkReach (x y : V) : Decidable (G.Reachable x y) := by
+  refine @decidable_of_iff _ _ (closedReach_iff G x y) ?_
+  unfold closedReach
+  infer_instance
+
+def checkPreconnected : Decidable G.Preconnected := by
+  unfold Preconnected
+  let _ : DecidableRel G.Reachable := checkReach G
+  infer_instance
+
+def checkTree [Nonempty V] : Decidable G.IsTree := by
+  have eq : (G.Preconnected ∧ ∀ x y, G.Adj x y →
+      ¬ (G.deleteEdges {s(x,y)}).Reachable x y) ↔ G.IsTree := by
+    constructor
+    · rintro ⟨con,ac⟩
+      exact ⟨⟨con⟩,isAcyclic_iff_forall_adj_isBridge.mpr
+        (fun {x y} e => isBridge_iff.mpr (ac x y e))⟩
+    · intro tree
+      exact ⟨tree.connected.preconnected,fun _ _ e =>
+        isBridge_iff.mp (isAcyclic_iff_forall_adj_isBridge.mp tree.isAcyclic e)⟩
+  refine @decidable_of_iff _ _ eq ?_
+  let _ := checkPreconnected G
+  refine @instDecidableAnd _ _ _ ?_
+  refine @Fintype.decidableForallFintype _ _ (fun x => ?_) _
+  refine @Fintype.decidableForallFintype _ _ (fun y => ?_) _
+  let _ := checkReach (G.deleteEdges {s(x,y)}) x y
+  infer_instance
+
+variable {n k : ℕ} (C : Fin n → Fin k → Fin 4) (S : Finset (Fin k))
+
+/-- The graph is encoded by a Boolean matrix and every quantifier
+in this test runs over a finite type. -/
+def CodeTest : Prop :=
+  ∃ d : Fin (3 * S.card + 1),
+    ∃ (E : Fin (d.val+1) → Fin (d.val+1) → Bool)
+      (t : Fin n → Fin (d.val+1)) (L : Fin (d.val+1) → Fin k → Fin 4),
+      let H := SimpleGraph.fromRel (fun x y => E x y = true)
+      H.IsTree ∧ ∀ j ∈ S, (∀ z, L (t z) j = C z j) ∧
+        ∀ a, (H.induce {v | L v j = a}).Preconnected
+
+theorem code_iff : CodeTest C S ↔ Compatible C S := by
+  rw [compatible_iff_small_display]
+  constructor
+  · rintro ⟨d,E,t,L,h⟩
+    exact ⟨d.val+1,d.isLt,SimpleGraph.fromRel (fun x y => E x y = true),t,L,h⟩
+  · classical
+    rintro ⟨d,le,T,t,L,ht,h⟩
+    cases d with
+    | zero =>
+      obtain ⟨x⟩ := ht.connected.nonempty
+      exact Fin.elim0 x
+    | succ d =>
+      let E := fun x y => decide (T.Adj x y)
+      have eq : SimpleGraph.fromRel (fun x y => E x y = true) = T := by
+        ext x y
+        rw [SimpleGraph.fromRel_adj]
+        simp only [E,decide_eq_true_eq]
+        exact ⟨fun a => a.2.elim id (fun b => b.symm),fun e => ⟨e.ne,.inl e⟩⟩
+      refine ⟨⟨d,le⟩,E,t,L,?_⟩
+      dsimp only
+      rw [eq]
+      exact ⟨ht,h⟩
+
+
+def decideCode : Decidable (CodeTest C S) := by
+  unfold CodeTest
+  refine @Fintype.decidableExistsFintype _ _ (fun d => ?_) _
+  refine @Fintype.decidableExistsFintype _ _ (fun E => ?_) _
+  refine @Fintype.decidableExistsFintype _ _ (fun t => ?_) _
+  refine @Fintype.decidableExistsFintype _ _ (fun L => ?_) _
+  let H := SimpleGraph.fromRel (fun x y => E x y = true)
+  refine @instDecidableAnd _ _ (checkTree H) ?_
+  refine @Fintype.decidableForallFintype _ _ (fun j => ?_) _
+  let _ (a : Fin 4) : Decidable ((H.induce {v | L v j = a}).Preconnected) :=
+    checkPreconnected _
+  infer_instance
+
+def decideCompatible : Decidable (Compatible C S) :=
+  @decidable_of_iff _ _ (code_iff C S) (decideCode C S)
+
+
+/-- Reference decision procedure. Enumerating all functions is very
+expensive. This definition makes no claim about the result of the run. -/
+def decideBox (r c : ℕ) : Decidable (BoxTest r c) := by
+  unfold BoxTest
+  refine @Fintype.decidableForallFintype _ _ (fun D => ?_) _
+  let _ (U : Finset (Fin c)) := decideCompatible D U
+  infer_instance
+
+def decideUpper : Decidable (Locality 5) :=
+  @decidable_of_iff _ _ upper_iff_37_by_13.symm (decideBox 37 13)
+
+/-- A finite Boolean statement equivalent to the full conjecture. -/
+def boxAnswer (r c : ℕ) : Bool := @decide (BoxTest r c) (decideBox r c)
+
+theorem exact_iff_boxAnswer : (Locality 5 ∧ ¬ Locality 4) ↔ boxAnswer 37 13 = true := by
+  let _ := decideBox 37 13
+  exact exact_iff_37_by_13.trans decide_eq_true_eq.symm.to_iff
+
+end FiniteTests
+
+
+section Obstructions
+
+open SimpleGraph
+
+variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
+    {i j : Fin k} {P : Fin n → Prop} {a : Fin 4}
+
+/-- Any nontrivial split must have two crossing states that never occur
+together. The two states can be in one column or in different columns. -/
+theorem First.disjoint_crossings (h : First C S)
+    (left : BigSide P) (right : BigSide (fun z => ¬ P z)) :
+    ∃ i ∈ S, ∃ j ∈ S, ∃ a b, Cross C P i a ∧ Cross C P j b ∧
+      ∀ x, C x i = a → C x j ≠ b := by
+  classical
+  by_contra! overlap
+  apply h.no_marked left right (.inl rfl)
+  intro U sub size
+  obtain ⟨m,T,t,L,ht,ok⟩ := h.small_test sub size
+  let F := (U ×ˢ (Finset.univ : Finset (Fin 4))).filter (fun p => Cross C P p.1 p.2)
+  let A (p : Fin k × Fin 4) (v : Fin m) := L v p.1 = p.2
+  have info {p} (hp : p ∈ F) : p.1 ∈ U ∧ Cross C P p.1 p.2 :=
+    ⟨(Finset.mem_product.mp (Finset.mem_filter.mp hp).1).1,(Finset.mem_filter.mp hp).2⟩
+  have reg (p) (hp : p ∈ F) : Region T (A p) :=
+    fun _ _ hx hy => within_reach ((ok p.1 (info hp).1).2 p.2) hx hy
+  have meet (p) (hp : p ∈ F) (q) (hq : q ∈ F) : ∃ v, A p v ∧ A q v := by
+    obtain ⟨ip,cp⟩ := info hp
+    obtain ⟨iq,cq⟩ := info hq
+    obtain ⟨x,hx,hy⟩ := overlap p.1 (sub ip) q.1 (sub iq) p.2 q.2 cp cq
+    exact ⟨t x,((ok _ ip).1 x).trans hx,((ok _ iq).1 x).trans hy⟩
+  obtain ⟨v,hv⟩ := tree_helly ht A F reg meet
+  refine ⟨m,T,t,L,v,ht,?_⟩
+  intro l hl
+  refine ⟨(ok l hl).1,(ok l hl).2,?_⟩
+  intro x y hx hy eq
+  exact hv (l,C x l) (Finset.mem_filter.mpr
+    ⟨Finset.mem_product.mpr ⟨hl,Finset.mem_univ _⟩,x,y,hx,hy,rfl,eq.symm⟩)
+
+def Blocked (C : Fin n → Fin k → Fin 4) (S : Finset (Fin k)) (P : Fin n → Prop) :=
+  ∃ j ∈ S, ∃ a b, a ≠ b ∧ Cross C P j a ∧ Cross C P j b
+
+lemma Marked.unique (h : Marked C S P) (hj : j ∈ S)
+    {b : Fin 4} (ha : Cross C P j a) (hb : Cross C P j b) : a = b := by
+  obtain ⟨m,T,t,L,r,ht,ok⟩ := h
+  have at_point (l) (hl : Cross C P j l) : L r j = l := by
+    obtain ⟨x,y,hx,hy,px,py⟩ := hl
+    exact ((ok _ hj).2.2 x y hx hy (px.trans py.symm)).trans px
+  exact (at_point _ ha).symm.trans (at_point _ hb)
+
+lemma Blocked.cap (block : Blocked C S P) (D : Finset (Fin k))
+    (expose : ∀ d ∈ D, Marked C (S.erase d) P) : D.card ≤ 1 := by
+  obtain ⟨l,hl,a,b,diff,ha,hb⟩ := block
+  have must (d) (hd : d ∈ D) : d = l := by
+    by_contra ne
+    exact diff ((expose d hd).unique (Finset.mem_erase.mpr ⟨Ne.symm ne,hl⟩) ha hb)
+  exact Finset.card_le_one.mpr (fun d hd e he => (must d hd).trans (must e he).symm)
+
+def CellSet (C : Fin n → Fin k → Fin 4) (i : Fin k) (a : Fin 4) :=
+  Finset.univ.filter (fun x => C x i = a)
+
+lemma mem_cell {x : Fin n} : x ∈ CellSet C i a ↔ C x i = a := by
+  simp [CellSet]
+
+/-- With no singleton anywhere, a smallest used state is necessarily
+blocked. Two rows in it differ somewhere, and neither of their two
+distinct states there can be confined to this smaller class. -/
+theorem First.minimal_blocked (h : First C S) (ns : ∀ i ∈ S, ∀ x, ¬ Alone C x i) :
+    ∃ i ∈ S, ∃ a, Blocked C S (fun z => C z i = a) := by
+  classical
+  obtain ⟨i,hi⟩ := Finset.card_pos.mp (lt_of_lt_of_le (by decide : 0 < 6) h.large)
+  obtain ⟨u,_⟩ := h.critical.two_large hi
+  let F := S ×ˢ (Finset.univ : Finset (Fin n))
+  let size (p : Fin k × Fin n) := (CellSet C p.1 (C p.2 p.1)).card
+  have mem (l) (hl : l ∈ S) (z) : (l,z) ∈ F :=
+    Finset.mem_product.mpr ⟨hl,Finset.mem_univ _⟩
+  obtain ⟨⟨l,x⟩,hlx,best⟩ := Finset.exists_min_image F size ⟨_,mem i hi u⟩
+  have hl : l ∈ S := (Finset.mem_product.mp hlx).1
+  have dup := ns l hl x
+  unfold Alone at dup
+  push Not at dup
+  obtain ⟨y,hy,ne⟩ := dup
+  have diff : ∃ j ∈ S, C y j ≠ C x j := by
+    by_contra! eq
+    exact ne (h.tight.distinct h.critical.1 (funext (fun q => eq q q.property)))
+  obtain ⟨j,hj,dif⟩ := diff
+  have cross (z w) (hz : C z l = C x l) (hw : C w l = C x l)
+      (d : C z j ≠ C w j) : Cross C (fun r => C r l = C x l) j (C z j) := by
+    have outside : ∃ r, C r j = C z j ∧ C r l ≠ C x l := by
+      by_contra! conf
+      have ss : CellSet C j (C z j) ⊂ CellSet C l (C x l) := by
+        refine ⟨fun r hr => mem_cell.mpr (conf r (mem_cell.mp hr)),?_⟩
+        exact fun sub => d (mem_cell.mp (sub (mem_cell.mpr hw))).symm
+      exact (Finset.card_lt_card ss).not_ge (best _ (mem j hj z))
+    obtain ⟨r,eq,no⟩ := outside
+    exact ⟨z,r,hz,no,rfl,eq⟩
+  exact ⟨l,hl,C x l,j,hj,C y j,C x j,dif,cross y x hy rfl dif,cross x y rfl hy dif.symm⟩
+
+
+/-- A blocked class accounts for at most one deletion. If the column
+has no singleton, the other three classes each cost at most b. -/
+theorem First.blocked_count (h : First C S) (hi : i ∈ S)
+    (ns : ∀ x, ¬ Alone C x i) (block : Blocked C S (fun x => C x i = a))
+    {b : ℕ} (budget : b = 5 ∨ (b = 4 ∧ FullArityAtFive)) :
+    (S.card - 1) * 2 ≤ 3*b + 1 := by
+  let price (z : Fin 4) := if z = a then 1 else b
+  have cnt := h.tip_count hi price
+  have upper (z) (D) (_ : D ⊆ S.erase i)
+      (tips : ∀ d ∈ D, SeenTip C (S.erase d) i z) : D.card ≤ price z := by
+    by_cases same : z = a
+    · subst z
+      simpa [price] using block.cap D (fun d hd => (tips d hd).2)
+    simpa [price,same] using h.tip_budget hi budget z (fun x _ => ns x) D tips
+  apply (cnt upper).trans
+  rw [← Finset.sum_erase_add _ _ (Finset.mem_univ a)]
+  have eq : ∑ z ∈ (Finset.univ.erase a), price z = ∑ _z ∈ (Finset.univ.erase a), b := by
+    exact Finset.sum_congr rfl (fun z hz => if_neg (Finset.mem_erase.mp hz).1)
+  rw [eq]
+  simp [price]
+
+theorem First.without_singletons (h : First C S)
+    (ns : ∀ i ∈ S, ∀ x, ¬ Alone C x i) :
+    S.card ≤ 9 ∧ (FullArityAtFive → S.card ≤ 7) := by
+  obtain ⟨l,hl,a,block⟩ := h.minimal_blocked ns
+  constructor
+  · have le := h.blocked_count hl (ns l hl) block (.inl rfl)
+    omega
+  · intro arity
+    have le := h.blocked_count hl (ns l hl) block (.inr ⟨rfl,arity⟩)
+    omega
+
+/-- A singleton cannot itself be blocked. -/
+lemma Alone.unblocked {x : Fin n} (h : Alone C x i) :
+    ¬ Blocked C S (fun y => C y i = C x i) := by
+  rintro ⟨l,_,u,v,ne,⟨y,_,hy,_,ey,_⟩,⟨z,_,hz,_,ez,_⟩⟩
+  exact ne (ey.symm.trans ((congrArg (fun w => C w l) ((h y hy).trans (h z hz).symm)).trans ez))
+
+/-- If a blocked column has one singleton, count all the deletions
+on that one label, one on the blocked label and b on each remaining label. -/
+theorem First.blocked_singleton (h : First C S) (hi : i ∈ S)
+    {x : Fin n} (single : Alone C x i) (block : Blocked C S (fun z => C z i = a))
+    (large : 10 ≤ S.card ∨ (8 ≤ S.card ∧ FullArityAtFive))
+    {b : ℕ} (budget : b = 5 ∨ (b = 4 ∧ FullArityAtFive)) :
+    S.card ≤ 2*b + 2 := by
+  let t := C x i
+  have ne : a ≠ t := by
+    intro eq
+    rw [eq] at block
+    exact single.unblocked block
+  let price (z : Fin 4) := if z = t then S.card - 1 else if z = a then 1 else b
+  have upper (z) (D) (sub : D ⊆ S.erase i)
+      (tips : ∀ d ∈ D, SeenTip C (S.erase d) i z) : D.card ≤ price z := by
+    by_cases same : z = t
+    · simpa [price,same,Finset.card_erase_of_mem hi] using Finset.card_le_card sub
+    by_cases az : z = a
+    · subst z
+      simpa [price,ne] using block.cap D (fun d hd => (tips d hd).2)
+    have ns (y) (hy : C y i = z) : ¬ Alone C y i := by
+      intro only
+      obtain ⟨u,v,hu,hv,uv⟩ := h.other_labels_repeat hi single large z same
+      exact uv ((only u (hu.trans hy.symm)).trans (only v (hv.trans hy.symm)).symm)
+    simpa [price,same,az] using h.tip_budget hi budget z ns D tips
+  have cnt := h.tip_count hi price upper
+  let R := (Finset.univ : Finset (Fin 4)).erase t
+  have ar : a ∈ R := Finset.mem_erase.mpr ⟨ne,Finset.mem_univ _⟩
+  rw [← Finset.sum_erase_add _ _ (Finset.mem_univ t),← Finset.sum_erase_add _ _ ar] at cnt
+  have two : (R.erase a).card = 2 := by rw [Finset.card_erase_of_mem ar]; simp [R]
+  have eq : ∑ z ∈ R.erase a, price z = ∑ _z ∈ R.erase a, b := by
+    refine Finset.sum_congr rfl ?_
+    intro z hz
+    obtain ⟨za,zr⟩ := Finset.mem_erase.mp hz
+    simp [price,za,(Finset.mem_erase.mp zr).1]
+  rw [eq,Finset.sum_const,two,smul_eq_mul] at cnt
+  simp only [price,ne,if_false,if_true] at cnt
+  omega
+
+/-- A thirteen-column first failure must be entirely unblocked. -/
+theorem First.thirteen (h : First C S) (big : 13 ≤ S.card) (hi : i ∈ S) :
+    (∃ x, Alone C x i) ∧ ∀ a, ¬ Blocked C S (fun z => C z i = a) := by
+  have ex : ∃ x, Alone C x i := by
+    by_contra! ns
+    have le := h.no_singleton_bound hi ns (.inl rfl)
+    omega
+  obtain ⟨x,single⟩ := ex
+  refine ⟨⟨x,single⟩,?_⟩
+  intro a block
+  have le := h.blocked_singleton hi single block (.inl (by omega)) (.inl rfl)
+  omega
+
+end Obstructions
 
 end Bio.perfect_phylogeny_local_obstructions_four_states
