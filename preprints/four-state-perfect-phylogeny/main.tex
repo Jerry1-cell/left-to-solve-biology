@@ -1,5 +1,7 @@
 \documentclass[11pt,letterpaper]{article}
 % Revision 6. One self-contained UTF-8 file for pdfLaTeX.
+% Lane Watkins. Paper and source under CC BY 4.0. https://creativecommons.org/licenses/by/4.0/
+% AI contributors include ChatGPT, OpenAI Codex and Antigravity.
 % Compile until the contents and references are stable, normally three passes.
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
@@ -14,9 +16,12 @@
 \definecolor{ink}{RGB}{20,44,66}
 \definecolor{linkblue}{RGB}{19,82,124}
 \definecolor{muted}{RGB}{72,88,106}
+\title{Five-character locality and the grid obstruction for four-state perfect phylogeny}
+\author{Lane Watkins}
+\date{12 December 2026}
 \hypersetup{
   pdftitle={Five-character locality and the grid obstruction for four-state perfect phylogeny},
-  pdfauthor={Jerry1-cell},
+  pdfauthor={Lane Watkins},
   pdfsubject={Research note for mathematical review, revision 6},
   pdfkeywords={perfect phylogeny, character compatibility, local obstructions, phylogenetic trees},
   colorlinks=true,linkcolor=linkblue,citecolor=linkblue,urlcolor=linkblue,
@@ -50,7 +55,7 @@
 \fancyhf{}
 \fancyhead[L]{\small\sffamily\color{muted}Four-state perfect phylogeny}
 \fancyhead[R]{\small\sffamily\color{muted}\runningpart}
-\fancyfoot[L]{\footnotesize\sffamily\color{muted}Jerry1-cell\enspace / \enspace Revision 6\enspace / \enspace 12 December 2026}
+\fancyfoot[L]{\footnotesize\sffamily\color{muted}Lane Watkins\enspace / \enspace Revision 6\enspace / \enspace 12 December 2026}
 \fancyfoot[R]{\small\sffamily\color{ink}\thepage}
 \renewcommand{\headrulewidth}{.3pt}
 \renewcommand{\footrulewidth}{0pt}
@@ -69,8 +74,10 @@
  Five-character locality and the grid\\
  obstruction for four-state perfect phylogeny\par}
 \vspace{14pt}
-{\large Jerry1-cell\hfill 12 December 2026\par}
-\vspace{26pt}
+{\large Lane Watkins\hfill 12 December 2026\par}
+\vspace{5pt}
+{\small\sffamily\color{muted}AI contributors\enspace ChatGPT, OpenAI Codex and Antigravity\par}
+\vspace{23pt}
 {\color{ink}\large\sffamily\bfseries Can small tests guarantee one tree?\par}
 \smallskip
 Suppose every set of at most five characters can be displayed by a tree.
@@ -99,22 +106,35 @@ extension argument and the case list in \hyperref[sec:B-1]{Part~B, Section~1},
 the seven-taxon cases in \hyperref[sec:B-3]{Sections~3--4}, and the
 gluing argument in \hyperref[sec:B-9]{Section~9}.
 
+\vspace{20pt}
+{\color{ink}\large\sffamily\bfseries How the paper was developed\par}
+\medskip
+Lane Watkins directed the project and arranged submission. ChatGPT and
+OpenAI Codex developed the mathematical arguments, checked cases and
+drafted the text. Antigravity contributed an argument about blocked states
+and earlier computational checks. Both proofs await independent mathematical
+review. Neither relies on exhaustive enumeration.
+
 \vfill
 {\color{ink}\hrule height .5pt}
 \medskip
 {\small
-\textbf{Publication record.} This edition presents the two arguments in the
-\href{https://github.com/Jerry1-cell/left-to-solve-biology/blob/b67880c07282cfcc116ee66990d2d7070c4daf87/notes/perfect-phylogeny-local-obstructions-four-states/Jerry1-cell-1.md}{public revision~6 note} on
+\textbf{Publication record.} This edition presents revision~6 of
 \href{https://github.com/lefttosolve-bio/left-to-solve-biology/pull/312}{Left to Solve biology pull request~312}.
-Neither argument uses an exhaustive search as a premise. Both await independent
-mathematical review. No formal verification or new lower-bound witness is claimed.
-See the \hyperref[sec:credits]{credits and prior work} for the earlier version,
-source history and use of AI.\par}
+See the \hyperref[sec:credits]{credits and prior work} for the source of the grid
+and the earlier proof proposal. The paper and its source are licensed under
+\href{https://creativecommons.org/licenses/by/4.0/}{Creative Commons Attribution 4.0 International}.\par}
 \endgroup
 
 \clearpage
 \pdfbookmark[0]{Contents}{paper-contents}
+\begingroup
+\setlength{\parskip}{0pt}
+\makeatletter
+\renewcommand*{\l@section}{\par\vskip 5pt\@dottedtocline{1}{1.5em}{2em}}
+\makeatother
 \tableofcontents
+\endgroup
 \clearpage
 \renewcommand{\runningpart}{A \enspace Locality}
 \part{Locality}\label{part:A}
@@ -685,9 +705,8 @@ The singleton argument of Lemma~\ref{lem:singleton} for four-state data also app
 
 \noindent \textbf{Contributions and review.} ChatGPT and Codex assisted with mathematical development, cross-checking and drafting. Antigravity contributed an argument about blocked states and earlier checks of the anchor construction, pair demands and grid extensions. The six-taxon example comes from~\cite{ref3,ref4}. This is a proof proposal for mathematical review. No independent expert sign-off or formal verification is claimed.
 
-\phantomsection
-\addcontentsline{toc}{section}{References}
 \begin{thebibliography}{9}
+\addcontentsline{toc}{section}{References}
 
 \bibitem{ref1}
 P. Buneman. The recovery of trees from measures of dissimilarity. In \emph{Mathematics in the Archaeological and Historical Sciences}, pp. 387--395. Edinburgh University Press, 1971.
@@ -1603,11 +1622,15 @@ The reduction in Section~1 lists every shape for a smallest nongrid example. Sec
 
 Together with Theorem~\ref{thm:locality} of the threshold paper this gives a concrete test for four-local families. After identifying duplicate rows within each five-column restriction, incompatibility is equivalent to finding the six-row grid in some five columns. The threshold argument needs only the full-arity result, so the two claims can be reviewed separately.
 
+\clearpage
 \section*{Dependencies and contributions}\label{sec:B-deps}
 \addcontentsline{toc}{section}{Dependencies and contributions}
 
 The six-taxon lower-bound construction is due to the prior work cited in Section~\ref{sec:A-1} of the threshold paper, including \href{https://doi.org/10.1007/978-3-642-23038-7_11}{Habib and To} and \href{https://doi.org/10.1186/1748-7188-8-11}{Shutters, Vakati and Fernández-Baca}. That paper gives the prior dissemination and exploratory computation credits for the project.
 
 ChatGPT and Codex assisted with development, drafting and review. This companion incorporates the seven-taxon partial-split argument, the nine-taxon proof and the geometric corrections developed during the Codex-assisted review. The finite calculations are independent checks and are not used as lemmas. The classification is a proposal for mathematical review. No independent expert sign-off or proof-assistant verification is claimed.
+
+\medskip
+\noindent\textbf{Source.} The \href{https://github.com/Jerry1-cell/left-to-solve-biology/blob/b67880c07282cfcc116ee66990d2d7070c4daf87/notes/perfect-phylogeny-local-obstructions-four-states/Jerry1-cell-1.md}{revision~6 research note} contains the proof texts in the same order. Its Part~A is the threshold paper cited above. The section numbers start again in Part~B.
 
 \end{document}

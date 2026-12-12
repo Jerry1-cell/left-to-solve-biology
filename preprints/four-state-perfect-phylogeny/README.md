@@ -1,6 +1,8 @@
 # Five-character locality and the grid obstruction for four-state perfect phylogeny
 
-**Jerry1-cell · Revision 6 · 12 December 2026**
+**Lane Watkins · Revision 6 · 12 December 2026**
+
+Lane Watkins directed the project and arranged submission. ChatGPT and OpenAI Codex developed the arguments, checked cases and drafted the paper. Antigravity contributed an argument about blocked states and earlier computational checks.
 
 [Read the research note](https://github.com/Jerry1-cell/left-to-solve-biology/blob/b67880c07282cfcc116ee66990d2d7070c4daf87/notes/perfect-phylogeny-local-obstructions-four-states/Jerry1-cell-1.md) · [Open the single-file LaTeX source](main.tex) · [Review on Left to Solve](https://github.com/lefttosolve-bio/left-to-solve-biology/pull/312)
 
@@ -29,4 +31,8 @@ The UTF-8 file [main.tex](main.tex) includes both parts, all tables and the bibl
 latexmk -pdf -interaction=nonstopmode -halt-on-error -file-line-error -pdflatex="pdflatex -no-shell-escape %O %S" main.tex
 ```
 
-Alternatively, run pdfLaTeX until the contents and cross-references stabilize. The source checks above do not establish a successful PDF build.
+Alternatively, run pdfLaTeX until the contents and cross-references stabilize. This version includes a single contents page and a linked bibliography.
+
+## License
+
+The paper and its LaTeX source are available under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). Please credit Lane Watkins, retain the AI disclosure and identify any changes. This notice covers the preprint and its source only.
