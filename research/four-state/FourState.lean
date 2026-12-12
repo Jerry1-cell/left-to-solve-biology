@@ -818,13 +818,14 @@ lemma join_regions {P Q R : Fin m → Prop}
 
 /-- An unobserved label need not be used internally. Merge all vertices
 of that colour into one adjacent colour if the colour occurs at all. -/
-lemma clear_unused (ht : T.IsTree) (L : Fin m → Fin 4) (a : Fin 4)
+lemma remove_colour (ht : T.IsTree) (L : Fin m → Fin 4) (a : Fin 4)
     (pc : ∀ b, (T.induce {z | L z = b}).Preconnected)
     (non : ∃ v, L v ≠ a) :
     ∃ M : Fin m → Fin 4, (∀ v, L v ≠ a → M v = L v) ∧ (∀ v, M v ≠ a) ∧
+      (∀ v, ∃ w, M v = L w) ∧
       ∀ b, (T.induce {z | M z = b}).Preconnected := by
   by_cases empty : ∀ v, L v ≠ a
-  · exact ⟨L,fun _ _ => rfl,empty,pc⟩
+  · exact ⟨L,fun _ _ => rfl,empty,fun v => ⟨v,rfl⟩,pc⟩
   push Not at empty
   obtain ⟨u,hu⟩ := empty
   obtain ⟨v,hv⟩ := non
@@ -842,7 +843,11 @@ lemma clear_unused (ht : T.IsTree) (L : Fin m → Fin 4) (a : Fin 4)
     split
     · exact hy
     · assumption
-  refine ⟨M,fun z hz => if_neg hz,avoid,?_⟩
+  refine ⟨M,fun z hz => if_neg hz,avoid,?_,?_⟩
+  · intro v
+    by_cases h : L v = a
+    · exact ⟨y,if_pos h⟩
+    · exact ⟨v,if_neg h⟩
   intro b
   by_cases eq : b = L y
   · subst b
@@ -875,7 +880,7 @@ lemma restore_singleton {x : Fin n} {i : Fin k} {b : Fin 4}
     by_cases e : z = x
     · simpa [alter,e] using ne
     · simpa [alter,e] using (mt (single z) e)
-  obtain ⟨F,old,avoid,pc⟩ := clear_unused ht (fun v => L v i) (C x i)
+  obtain ⟨F,old,avoid,_,pc⟩ := remove_colour ht (fun v => L v i) (C x i)
     ((ok i hi).2) ⟨t x,occurs x⟩
   let K := fun v j => if j = i then F v else L v j
   let M := Fin.cases (motive := fun _ : Fin (m+1) => Fin k → Fin 4) (C x) K
@@ -1154,5 +1159,265 @@ theorem First.singleton_differs_elsewhere (first : First C S) (hi : i ∈ S)
   exact ⟨j,hj,ji,gap y rfl⟩
 
 end Changes
+
+section Normalise
+
+open SimpleGraph
+
+variable {n m k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
+    {i : Fin k} {x : Fin n} {b : Fin 4}
+
+/-- Remove all unused states of one character, preserving its observed
+labels. Each removal only reuses labels already on the tree. -/
+lemma normalise_column {T : SimpleGraph (Fin m)} (ht : T.IsTree)
+    (p : Fin n → Fin m) (x : Fin n) (L : Fin m → Fin 4)
+    (pc : ∀ a, (T.induce {v | L v = a}).Preconnected) :
+    ∃ M : Fin m → Fin 4, (∀ z, M (p z) = L (p z)) ∧
+      (∀ v, ∃ z, M v = L (p z)) ∧ ∀ a, (T.induce {v | M v = a}).Preconnected := by
+  let U := Finset.univ.filter fun a => ∀ z, L (p z) ≠ a
+  have aux (W : Finset (Fin 4)) (sub : W ⊆ U) :
+      ∃ N : Fin m → Fin 4, (∀ z, N (p z) = L (p z)) ∧
+        (∀ v, N v ∉ W) ∧ ∀ a, (T.induce {v | N v = a}).Preconnected := by
+    induction W using Finset.induction_on with
+    | empty => exact ⟨L,fun _ => rfl,fun _ => Finset.notMem_empty _,pc⟩
+    | @insert a W _ ih =>
+      obtain ⟨N,ok,avoid,reg⟩ := ih (fun _ h => sub (Finset.mem_insert_of_mem h))
+      have ne (z) : N (p z) ≠ a := by
+        rw [ok]
+        exact (Finset.mem_filter.mp (sub (Finset.mem_insert_self a W))).2 z
+      obtain ⟨F,preserve,nf,ran,rf⟩ := remove_colour ht N a reg ⟨p x,ne x⟩
+      refine ⟨F,fun z => (preserve _ (ne z)).trans (ok z),?_,rf⟩
+      intro v mem
+      rcases Finset.mem_insert.mp mem with eq | rest
+      · exact nf v eq
+      obtain ⟨w,hw⟩ := ran v
+      exact avoid w (hw ▸ rest)
+  obtain ⟨M,ok,avoid,reg⟩ := aux U (by rfl)
+  refine ⟨M,ok,?_,reg⟩
+  intro v
+  by_contra! no
+  exact avoid v (Finset.mem_filter.mpr ⟨Finset.mem_univ _,fun z => (no z).symm⟩)
+
+/-- In any display a singleton state may be absorbed into some other
+observed state, leaving every other observed entry unchanged. -/
+lemma can_absorb (h : Compatible C S) (hi : i ∈ S)
+    (single : Alone C x i) (other : ∃ y, C y i ≠ C x i) :
+    ∃ b, b ≠ C x i ∧ (∃ y, C y i = b) ∧ Compatible (alter C x i b) S := by
+  obtain ⟨m,T,p,L,ht,ok⟩ := h
+  obtain ⟨M,mo,mr,mc⟩ := normalise_column ht p x (fun v => L v i) (ok i hi).2
+  have data (z) : M (p z) = C z i := (mo z).trans ((ok i hi).1 z)
+  obtain ⟨y,hy⟩ := other
+  obtain ⟨F,preserve,avoid,ran,pc⟩ := remove_colour ht M (C x i) mc
+    ⟨p y,by rw [data]; exact hy⟩
+  obtain ⟨v,hv⟩ := ran (p x)
+  obtain ⟨z,hz⟩ := mr v
+  refine ⟨F (p x),avoid _,⟨z,((ok i hi).1 z).symm.trans (hv.trans hz).symm⟩,?_⟩
+  let K := fun w j => if j = i then F w else L w j
+  refine ⟨m,T,p,K,ht,?_⟩
+  intro j hj
+  by_cases ij : j = i
+  · subst j
+    constructor
+    · intro u
+      by_cases ux : u = x
+      · subst u; simp [K,alter]
+      have ne : M (p u) ≠ C x i := by rw [data]; exact mt (single u) ux
+      simpa [K,alter,ux] using (preserve _ ne).trans (data u)
+    · intro a
+      have eq : {w | K w i = a} = {w | F w = a} := by ext; simp [K]
+      rw [eq]
+      exact pc a
+  · constructor
+    · intro u
+      simpa [K,alter,ij] using (ok j hj).1 u
+    · intro a
+      have eq : {w | K w j = a} = {w | L w j = a} := by ext; simp [K,ij]
+      rw [eq]
+      exact (ok j hj).2 a
+
+end Normalise
+
+section Count
+
+variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
+    {i : Fin k} {x : Fin n}
+
+/-- A covering count, allowing an omission to permit several mergers. -/
+lemma First.count_destinations (first : First C S) (hi : i ∈ S) (single : Alone C x i)
+    (B : Finset (Fin 4)) (lim : ℕ) (limit : lim = 4 ∨ (lim = 3 ∧ FullArityAtFive))
+    (cover : ∀ j ∈ S.erase i, ∃ b ∈ B, b ≠ C x i ∧ (∃ y, C y i = b) ∧
+      Compatible (alter C x i b) (S.erase j)) : S.card ≤ B.card * lim + 1 := by
+  classical
+  let R := fun b => (S.erase i).filter (fun j => b ≠ C x i ∧ (∃ y, C y i = b) ∧
+    Compatible (alter C x i b) (S.erase j))
+  have cap (b : Fin 4) : (R b).card ≤ lim := by
+    by_cases ex : (R b).Nonempty
+    · obtain ⟨j,hj⟩ := ex
+      obtain ⟨ne,obs,_⟩ := (Finset.mem_filter.mp hj).2
+      have no : i ∉ R b := fun h => Finset.notMem_erase i S (Finset.mem_filter.mp h).1
+      have good : ∀ l ∈ R b, Compatible (alter C x i b) (S.erase l) :=
+        fun _ h => (Finset.mem_filter.mp h).2.2.2
+      rcases limit with rfl | ⟨rfl,arity⟩
+      · exact first.four_omissions hi single ne obs no good
+      · exact first.three_omissions arity hi single ne obs no good
+    · simp [Finset.not_nonempty_iff_eq_empty.mp ex]
+  have sub : S.erase i ⊆ B.biUnion R := by
+    intro j hj
+    obtain ⟨b,hb,ok⟩ := cover j hj
+    exact Finset.mem_biUnion.mpr ⟨b,hb,Finset.mem_filter.mpr ⟨hj,ok⟩⟩
+  have total := ((Finset.card_le_card sub).trans Finset.card_biUnion_le).trans
+    (Finset.sum_le_card_nsmul B (fun b => (R b).card) lim (fun b _ => cap b))
+  rw [Finset.card_erase_of_mem hi, smul_eq_mul] at total
+  omega
+
+theorem First.singleton_bound (first : First C S) (hi : i ∈ S) (single : Alone C x i) :
+    S.card ≤ 13 ∧ (FullArityAtFive → S.card ≤ 10) := by
+  let B := (Finset.univ : Finset (Fin 4)).erase (C x i)
+  have size : B.card = 3 := by simp [B]
+  have cover (j) (hj : j ∈ S.erase i) : ∃ b ∈ B, b ≠ C x i ∧ (∃ y, C y i = b) ∧
+      Compatible (alter C x i b) (S.erase j) := by
+    obtain ⟨ne,mem⟩ := Finset.mem_erase.mp hj
+    obtain ⟨u,v,_,_,uv,_⟩ := first.critical.two_large hi
+    have other : ∃ z, C z i ≠ C x i := by
+      by_contra! all
+      exact uv ((single u (all u)).trans (single v (all v)).symm)
+    obtain ⟨b,nb,obs,hb⟩ := can_absorb (first.critical.2 j mem)
+      (Finset.mem_erase.mpr ⟨ne.symm,hi⟩) single other
+    exact ⟨b,Finset.mem_erase.mpr ⟨nb,Finset.mem_univ _⟩,nb,obs,hb⟩
+  constructor
+  · simpa [size] using first.count_destinations hi single B 4 (.inl rfl) cover
+  · intro arity
+    simpa [size] using first.count_destinations hi single B 3 (.inr ⟨rfl,arity⟩) cover
+
+end Count
+
+section TwoDestinations
+
+variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
+    {i : Fin k} {x y : Fin n}
+
+/-- When x and y are both singletons, absorb x without using y as a
+destination. Remove both colours in the extension, then restore y on a leaf. -/
+lemma absorb_avoiding (ok : Compatible C S) (hi : i ∈ S)
+    (sx : Alone C x i) (sy : Alone C y i) (xy : x ≠ y)
+    (other : ∃ u, C u i ≠ C x i ∧ C u i ≠ C y i) :
+    ∃ b, b ≠ C x i ∧ b ≠ C y i ∧ (∃ z, C z i = b) ∧ Compatible (alter C x i b) S := by
+  obtain ⟨m,T,p,L,ht,h⟩ := ok
+  obtain ⟨u,ux,uy⟩ := other
+  obtain ⟨M,mo,mr,mc⟩ := normalise_column ht p x (fun v => L v i) (h i hi).2
+  have data (z) : M (p z) = C z i := (mo z).trans ((h i hi).1 z)
+  obtain ⟨N,keepY,ny,rn,pc⟩ := remove_colour ht M (C y i) mc
+    ⟨p u,by rw [data]; exact uy⟩
+  have nu : N (p u) = C u i := (keepY _ (by rw [data]; exact uy)).trans (data _)
+  obtain ⟨F,keepX,nx,rf,fc⟩ := remove_colour ht N (C x i) pc
+    ⟨p u,by rw [nu]; exact ux⟩
+  have fy (v) : F v ≠ C y i := by
+    obtain ⟨w,e⟩ := rf v
+    exact e.symm ▸ ny w
+  let b := F (p x)
+  let d := F (p y)
+  have obs : ∃ z, C z i = b := by
+    obtain ⟨v,e⟩ := rf (p x)
+    obtain ⟨w,e'⟩ := rn v
+    obtain ⟨z,e''⟩ := mr w
+    exact ⟨z,((h i hi).1 z).symm.trans (e.trans (e'.trans e'')).symm⟩
+  refine ⟨b,nx _,fy _,obs,?_⟩
+  let D := alter C x i b
+  have dy : D y i = C y i := by simp [D,alter,xy.symm]
+  have single : Alone D y i := by
+    intro z hz
+    rw [dy] at hz
+    by_cases zx : z = x
+    · subst z
+      exact (fy (p x) (by simpa [D,alter,b] using hz)).elim
+    apply sy
+    simpa [D,alter,zx] using hz
+  have dn : d ≠ D y i := by rw [dy]; exact fy _
+  apply restore_singleton hi single dn
+  let K := fun v j => if j = i then F v else L v j
+  refine ⟨m,T,p,K,ht,?_⟩
+  intro j hj
+  by_cases ji : j = i
+  · subst j
+    constructor
+    · intro z
+      by_cases zy : z = y
+      · subst z; simp [K,alter,d]
+      by_cases zx : z = x
+      · subst z; simp [K,D,alter,b,xy]
+      have vz : N (p z) = C z i := (keepY _ (by rw [data]; exact mt (sy z) zy)).trans (data _)
+      have fz := (keepX (p z) (by rw [vz]; exact mt (sx z) zx)).trans vz
+      simpa [K,alter,D,zx,zy] using fz
+    · intro a
+      have e : {v | K v i = a} = {v | F v = a} := by ext; simp [K]
+      rw [e]
+      exact fc a
+  · constructor
+    · intro z
+      simpa [K,alter,D,ji] using (h j hj).1 z
+    · intro a
+      have e : {v | K v j = a} = {v | L v j = a} := by ext; simp [K,ji]
+      rw [e]
+      exact (h j hj).2 a
+
+/-- If a second label is unused or occurs only once, only two possible
+merger destinations need to be counted. -/
+theorem First.two_destinations (first : First C S) (hi : i ∈ S)
+    (single : Alone C x i) {d : Fin 4} (dx : d ≠ C x i)
+    (rare : ∀ u v, C u i = d → C v i = d → u = v) :
+    S.card ≤ 9 ∧ (FullArityAtFive → S.card ≤ 7) := by
+  let B := ((Finset.univ : Finset (Fin 4)).erase (C x i)).erase d
+  have dmem : d ∈ (Finset.univ : Finset (Fin 4)).erase (C x i) :=
+    Finset.mem_erase.mpr ⟨dx,Finset.mem_univ _⟩
+  have size : B.card = 2 := by
+    unfold B
+    rw [Finset.card_erase_of_mem dmem]
+    simp
+  obtain ⟨u,v,_,_,uv,_,same,_⟩ := first.critical.two_large hi
+  have ux : C u i ≠ C x i := fun e =>
+    uv ((single u e).trans (single v (same.symm.trans e)).symm)
+  have ud : C u i ≠ d := fun e => uv (rare u v e (same.symm.trans e))
+  have cover (j) (hj : j ∈ S.erase i) : ∃ b ∈ B, b ≠ C x i ∧
+      (∃ z, C z i = b) ∧ Compatible (alter C x i b) (S.erase j) := by
+    obtain ⟨ne,mem⟩ := Finset.mem_erase.mp hj
+    have ok := first.critical.2 j mem
+    have retain := Finset.mem_erase.mpr ⟨ne.symm,hi⟩
+    have good (b : Fin 4) (bx : b ≠ C x i) (bd : b ≠ d) : b ∈ B :=
+      Finset.mem_erase.mpr ⟨bd,Finset.mem_erase.mpr ⟨bx,Finset.mem_univ _⟩⟩
+    by_cases yes : ∃ y, C y i = d
+    · obtain ⟨y,hy⟩ := yes
+      have sy : Alone C y i := fun z hz => rare z y (hz.trans hy) hy
+      have xy : x ≠ y := fun h => dx (hy.symm.trans (congrArg (fun z => C z i) h.symm))
+      obtain ⟨b,bx,by',obs,hb⟩ := absorb_avoiding ok retain single sy xy
+        ⟨u,ux,by rw [hy]; exact ud⟩
+      exact ⟨b,good b bx (by rw [← hy]; exact by'),bx,obs,hb⟩
+    obtain ⟨b,bx,obs,hb⟩ := can_absorb ok retain single ⟨u,ux⟩
+    have bd : b ≠ d := by intro e; subst b; exact yes obs
+    exact ⟨b,good b bx bd,bx,obs,hb⟩
+  constructor
+  · simpa [size] using first.count_destinations hi single B 4 (.inl rfl) cover
+  · intro arity
+    simpa [size] using first.count_destinations hi single B 3 (.inr ⟨rfl,arity⟩) cover
+
+/-- At ten columns, or eight under full arity at five, a singleton
+forces all three other labels to occur at least twice. -/
+theorem First.other_labels_repeat (first : First C S) (hi : i ∈ S)
+    (single : Alone C x i) (large : 10 ≤ S.card ∨ (8 ≤ S.card ∧ FullArityAtFive))
+    (d : Fin 4) (ne : d ≠ C x i) : ∃ u v, C u i = d ∧ C v i = d ∧ u ≠ v := by
+  by_contra! rare
+  have lim := first.two_destinations hi single ne rare
+  rcases large with ten | ⟨eight,arity⟩
+  · exact (show S.card < 10 from Nat.lt_succ_of_le lim.1).not_ge ten
+  · exact (show S.card < 8 from Nat.lt_succ_of_le (lim.2 arity)).not_ge eight
+
+theorem First.no_singleton (first : First C S) (hi : i ∈ S)
+    (large : 14 ≤ S.card ∨ (11 ≤ S.card ∧ FullArityAtFive)) : ¬ Alone C x i := by
+  intro single
+  have lim := first.singleton_bound hi single
+  rcases large with ab | ⟨cd,arity⟩
+  · exact (show S.card < 14 from Nat.lt_succ_of_le lim.1).not_ge ab
+  · exact (show S.card < 11 from Nat.lt_succ_of_le (lim.2 arity)).not_ge cd
+
+end TwoDestinations
 
 end Bio.perfect_phylogeny_local_obstructions_four_states
