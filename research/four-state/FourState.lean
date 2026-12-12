@@ -1420,4 +1420,623 @@ theorem First.no_singleton (first : First C S) (hi : i ∈ S)
 
 end TwoDestinations
 
+section Suppliers
+
+open SimpleGraph
+
+variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
+    {x : Fin n} {i : Fin k} {b : Fin 4}
+
+/-- A step connects two i-states by a common state of some retained
+column that differs from the state in row x. -/
+def Link (C : Fin n → Fin k → Fin 4) (x : Fin n) (i : Fin k) (U : Finset (Fin k))
+    (a b : Fin 4) : Prop :=
+  ∃ j ∈ U, j ≠ i ∧ ∃ u v, C u i = a ∧ C v i = b ∧ C u j = C v j ∧ C u j ≠ C x j
+
+/-- No set of at most four suppliers can join x's old and proposed
+labels if all the new pairs are observed. -/
+theorem First.no_short_chain (first : First C S) (hi : i ∈ S) (ne : b ≠ C x i)
+    (obs : ∀ j ∈ S, j ≠ i → ∃ y, C y i = b ∧ C y j = C x j)
+    (present : ∃ y, C y i = b) (J : Finset (Fin k)) (sub : J ⊆ S.erase i) (small : J.card ≤ 4) :
+    ¬ Relation.ReflTransGen (Link C x i J) (C x i) b := by
+  intro chain
+  let U := insert i J
+  have mem : U ⊆ S := Finset.insert_subset hi (sub.trans (Finset.erase_subset i S))
+  have size : U.card ≤ 5 := by
+    have bound := Finset.card_insert_le i J
+    unfold U
+    omega
+  obtain ⟨m,T,t,L,ht,ok⟩ := first.small_test mem size
+  have io := ok i (Finset.mem_insert_self i J)
+  let P := fun v => ∀ j ∈ J, L v j = C x j
+  let Q := fun v => L v i = b
+  let K := fun j v => if j = i then Q v else L v j = C x j
+  have old (j) (hj : j ∈ J) : K j = (fun v => L v j = C x j) := by
+    funext v
+    exact if_neg (Finset.mem_erase.mp (sub hj)).1
+  have base : K i = Q := by funext v; exact if_pos rfl
+  have pc (j) (hj : j ∈ U) : Region T (K j) := by
+    rcases Finset.mem_insert.mp hj with eq | h
+    · subst j
+      rw [base]
+      exact fun _ _ p q => within_reach (io.2 b) p q
+    · rw [old j h]
+      exact fun _ _ p q => within_reach ((ok j hj).2 _) p q
+  have common (j) (hj : j ∈ J) : K j (t x) := by
+    rw [old j hj]
+    exact (ok j (Finset.mem_insert_of_mem hj)).1 x
+  have pair (j) (hj : j ∈ J) : ∃ w, K i w ∧ K j w := by
+    obtain ⟨dj,sj⟩ := Finset.mem_erase.mp (sub hj)
+    obtain ⟨y,yb,ej⟩ := obs j sj dj
+    rw [base,old j hj]
+    exact ⟨t y,(io.1 y).trans yb, ((ok j (Finset.mem_insert_of_mem hj)).1 y).trans ej⟩
+  have meets (j) (hj : j ∈ U) (l) (hl : l ∈ U) : ∃ w, K j w ∧ K l w := by
+    rcases Finset.mem_insert.mp hj with rfl | h
+    · rcases Finset.mem_insert.mp hl with rfl | g
+      · obtain ⟨y,yb⟩ := present
+        rw [base]
+        exact ⟨t y,(io.1 y).trans yb,(io.1 y).trans yb⟩
+      · exact pair l g
+    rcases Finset.mem_insert.mp hl with rfl | g
+    · obtain ⟨w,a,c⟩ := pair j h
+      exact ⟨w,c,a⟩
+    · exact ⟨t x,common j h,common l g⟩
+  obtain ⟨w,hw⟩ := tree_helly ht K U pc meets
+  have wb : L w i = b := by
+    have q := hw i (Finset.mem_insert_self i J)
+    rw [base] at q
+    exact q
+  have pw : P w := by
+    intro j hj
+    have z := hw j (Finset.mem_insert_of_mem hj)
+    rw [old j hj] at z
+    exact z
+  have jp (j) (hj : j ∈ J) : Region T (fun v => L v j = C x j) :=
+    fun _ _ p q => within_reach ((ok j (Finset.mem_insert_of_mem hj)).2 _) p q
+  have route : (within T P).Reachable (t x) w :=
+    family_region ht (fun j v => L v j = C x j) J jp _ _
+      (fun j hj => (ok j (Finset.mem_insert_of_mem hj)).1 x) pw
+  let H : SimpleGraph (Fin m) :=
+    { Adj := fun u v => T.Adj u v ∧ (L u i = L v i ∨ (¬ P u ∧ ¬ P v))
+      symm := ⟨fun _ _ e => ⟨e.1.symm,e.2.imp Eq.symm And.symm⟩⟩
+      loopless := ⟨fun _ h => h.1.ne rfl⟩ }
+  have keep (a) (u v) (hu : L u i = a) (hv : L v i = a) : H.Reachable u v := by
+    apply (within_reach (io.2 a) hu hv).mono
+    exact fun _ _ e => ⟨e.1,.inl (e.2.1.trans e.2.2.symm)⟩
+  have along {a} (steps : Relation.ReflTransGen (Link C x i J) (C x i) a) :
+      ∀ v, L v i = a → H.Reachable (t x) v := by
+    induction steps with
+    | refl => exact fun v eq => keep _ _ _ (io.1 x) eq
+    | tail _ link ih =>
+      obtain ⟨j,hj,_,u,v,hu,hv,eq,diff⟩ := link
+      have oj := ok j (Finset.mem_insert_of_mem hj)
+      have near := within_reach (oj.2 (C u j)) (oj.1 u) ((oj.1 v).trans eq.symm)
+      have jump : H.Reachable (t u) (t v) := by
+        apply near.mono
+        intro r s e
+        exact ⟨e.1,.inr ⟨fun h => diff (e.2.1.symm.trans (h j hj)),
+          fun h => diff (e.2.2.symm.trans (h j hj))⟩⟩
+      intro z hz
+      exact ((ih _ ((io.1 u).trans hu)).trans jump).trans (keep _ _ _ ((io.1 v).trans hv) hz)
+  have commonRoute := common_path ht.isAcyclic (within_le _ _) (show H ≤ T from fun _ _ e => e.1)
+    route (along chain w wb)
+  have last : L w i = C x i := by
+    apply reach_closed commonRoute (fun v => L v i = C x i) (io.1 x)
+    intro u v e h
+    have same := e.2.2.resolve_right (fun q => q.1 e.1.2.1)
+    exact same.symm.trans h
+  exact ne (wb.symm.trans last)
+
+/-- Pick suppliers while each additional column reaches a new state.
+Four states require at most three such additions. -/
+lemma compress_links :
+    ∃ J ⊆ S.erase i, J.card ≤ 3 ∧
+      ∀ a, Relation.ReflTransGen (Link C x i S) (C x i) a →
+        Relation.ReflTransGen (Link C x i J) (C x i) a := by
+  classical
+  let R (J) := Finset.univ.filter
+    (fun a => Relation.ReflTransGen (Link C x i J) (C x i) a)
+  have mem (J a) : a ∈ R J ↔ Relation.ReflTransGen (Link C x i J) (C x i) a := by
+    simp [R]
+  have mono {A B} (s : A ⊆ B) : R A ⊆ R B := by
+    intro a ha
+    apply (mem _ _).mpr
+    apply Relation.ReflTransGen.mono _ _ _ ((mem _ _).mp ha)
+    rintro u v ⟨j,hj,r⟩
+    exact ⟨j,s hj,r⟩
+  let F := (S.erase i).powerset.filter (fun J => J.card < (R J).card)
+  have z : ∅ ∈ F := by
+    apply Finset.mem_filter.mpr
+    refine ⟨Finset.mem_powerset.mpr (Finset.empty_subset _),?_⟩
+    exact Finset.card_pos.mpr ⟨C x i,(mem _ _).mpr .refl⟩
+  obtain ⟨J,hJ,maximal⟩ := Finset.exists_max_image F (fun B => (R B).card) ⟨∅,z⟩
+  obtain ⟨pow,step⟩ := Finset.mem_filter.mp hJ
+  have sub := Finset.mem_powerset.mp pow
+  have cap : (R J).card ≤ 4 := by simpa using Finset.card_le_univ (R J)
+  refine ⟨J,sub,by omega,?_⟩
+  intro a path
+  induction path with
+  | refl => exact .refl
+  | @tail u v _ e ih =>
+    obtain ⟨j,hj,ne,rest⟩ := e
+    let A := insert j J
+    have le : J ⊆ A := Finset.subset_insert j J
+    have hu := (mem A u).mp (mono le ((mem _ _).mpr ih))
+    have hv : v ∈ R A := (mem _ _).mpr (hu.tail ⟨j,Finset.mem_insert_self _ _,ne,rest⟩)
+    by_contra fail
+    have lt := Finset.card_lt_card (show R J ⊂ R A from
+      ⟨mono le,fun back => fail ((mem _ _).mp (back hv))⟩)
+    have ha : A ∈ F := by
+      refine Finset.mem_filter.mpr ⟨Finset.mem_powerset.mpr
+        (Finset.insert_subset (Finset.mem_erase.mpr ⟨ne,hj⟩) sub),?_⟩
+      exact lt_of_le_of_lt (Finset.card_insert_le _ _) (by omega)
+    exact lt.not_ge (maximal A ha)
+
+theorem First.separated (first : First C S) (hi : i ∈ S) (ne : b ≠ C x i)
+    (obs : ∀ j ∈ S, j ≠ i → ∃ y, C y i = b ∧ C y j = C x j)
+    (present : ∃ y, C y i = b) :
+    ¬ Relation.ReflTransGen (Link C x i S) (C x i) b := by
+  obtain ⟨J,sub,small,reach⟩ := compress_links (C := C) (S := S) (i := i) (x := x)
+  exact fun p => first.no_short_chain hi ne obs present J sub (by omega) (reach b p)
+
+/-- The states reachable from the old label give a cut. Only the
+label of x can occur on both sides in any other retained column. -/
+theorem First.state_cut (first : First C S) (hi : i ∈ S) (ne : b ≠ C x i)
+    (obs : ∀ j ∈ S, j ≠ i → ∃ y, C y i = b ∧ C y j = C x j)
+    (present : ∃ y, C y i = b) :
+    ∃ A : Fin 4 → Prop, A (C x i) ∧ ¬ A b ∧
+      ∀ j ∈ S, j ≠ i → ∀ u v, A (C u i) → ¬ A (C v i) →
+        C u j = C v j → C u j = C x j := by
+  refine ⟨Relation.ReflTransGen (Link C x i S) (C x i), .refl,
+    first.separated hi ne obs present,?_⟩
+  intro j hj ji u v hu hv eq
+  by_contra diff
+  exact hv (hu.tail ⟨j,hj,ji,u,v,rfl,rfl,eq,diff⟩)
+
+end Suppliers
+
+section Joining
+
+open SimpleGraph
+
+variable {a b c : ℕ} {G : SimpleGraph (Fin a)} {H : SimpleGraph (Fin b)}
+    {f : Fin a ↪ Fin c} {g : Fin b ↪ Fin c} {u : Fin a} {v : Fin b}
+
+def joined (G : SimpleGraph (Fin a)) (H : SimpleGraph (Fin b))
+    (f : Fin a ↪ Fin c) (g : Fin b ↪ Fin c) (u : Fin a) (v : Fin b) : SimpleGraph (Fin c) :=
+  G.map f ⊔ H.map g ⊔ SimpleGraph.edge (f u) (g v)
+
+lemma joined_l {x y : Fin a} (e : G.Adj x y) : (joined G H f g u v).Adj (f x) (f y) :=
+  .inl (.inl (map_adj_apply.mpr e))
+
+lemma joined_r {x y : Fin b} (e : H.Adj x y) : (joined G H f g u v).Adj (g x) (g y) :=
+  .inl (.inr (map_adj_apply.mpr e))
+
+lemma joined_edge (ne : f u ≠ g v) : (joined G H f g u v).Adj (f u) (g v) :=
+  .inr ((edge_adj _ _ _ _).mpr ⟨.inl ⟨rfl,rfl⟩,ne⟩)
+
+lemma joined_tree (t : G.IsTree) (s : H.IsTree) (ne : f u ≠ g v)
+    (cover : ∀ w, (∃ x, f x = w) ∨ (∃ y, g y = w)) (cnt : c = a+b) :
+    (joined G H f g u v).IsTree := by
+  let T := joined G H f g u v
+  let F : G →g T := ⟨f,fun {_ _} e => joined_l e⟩
+  let J : H →g T := ⟨g,fun {_ _} e => joined_r e⟩
+  have reach (w) : T.Reachable w (f u) := by
+    rcases cover w with ⟨x,rfl⟩ | ⟨y,rfl⟩
+    · exact (t.connected.preconnected x u).map F
+    · exact ((s.connected.preconnected y v).map J).trans (joined_edge ne).symm.reachable
+  have cn : T.Connected :=
+    { preconnected := fun x y => (reach x).trans (reach y).symm
+      nonempty := ⟨f u⟩ }
+  have size : T.edgeSet.ncard ≤ G.edgeSet.ncard + H.edgeSet.ncard + 1 := by
+    unfold T joined
+    rw [edgeSet_sup,edgeSet_sup,edgeSet_map,edgeSet_map,edgeSet_edge]
+    apply (Set.ncard_union_le _ _).trans
+    refine Nat.add_le_add ((Set.ncard_union_le _ _).trans ?_) ?_
+    · exact Nat.add_le_add (Set.ncard_image_le (Set.toFinite _))
+        (Set.ncard_image_le (Set.toFinite _))
+    · exact (Set.ncard_le_ncard Set.sdiff_subset).trans (le_of_eq (Set.ncard_singleton _))
+  have ga := (isTree_iff_connected_and_card.mp t).2
+  have hb := (isTree_iff_connected_and_card.mp s).2
+  refine isTree_iff_connected_and_card.mpr ⟨cn,Nat.le_antisymm ?_
+    cn.card_vert_le_card_edgeSet_add_one⟩
+  change Nat.card T.edgeSet + 1 ≤ Nat.card (Fin c)
+  rw [Nat.card_fin,Nat.card_coe_set_eq] at ga hb ⊢
+  omega
+
+/-- A class can meet both halves only if both endpoints of the new
+edge are in that class. -/
+lemma joined_region (ne : f u ≠ g v) (cover : ∀ w, (∃ x, f x = w) ∨ (∃ y, g y = w))
+    {P : Fin a → Prop} {Q : Fin b → Prop} {R : Fin c → Prop}
+    (pc : (G.induce {x | P x}).Preconnected) (qc : (H.induce {y | Q y}).Preconnected)
+    (left : ∀ x, R (f x) ↔ P x) (right : ∀ y, R (g y) ↔ Q y)
+    (cross : ∀ x y, P x → Q y → P u ∧ Q v) :
+    ((joined G H f g u v).induce {w | R w}).Preconnected := by
+  let K := (joined G H f g u v).induce {w | R w}
+  let F : (G.induce {x | P x}) →g K :=
+    { toFun := fun x => ⟨f x,(left _).mpr x.property⟩
+      map_rel' := fun {_ _} h => induce_adj.mpr (joined_l (induce_adj.mp h)) }
+  let J : (H.induce {y | Q y}) →g K :=
+    { toFun := fun y => ⟨g y,(right _).mpr y.property⟩
+      map_rel' := fun {_ _} h => induce_adj.mpr (joined_r (induce_adj.mp h)) }
+  have side (w : {w | R w}) : (∃ x, F x = w) ∨ (∃ y, J y = w) := by
+    obtain ⟨z,hz⟩ := w
+    rcases cover z with ⟨x,rfl⟩ | ⟨y,rfl⟩
+    · exact .inl ⟨⟨x,(left _).mp hz⟩,rfl⟩
+    · exact .inr ⟨⟨y,(right _).mp hz⟩,rfl⟩
+  have join (x y) : K.Reachable (F x) (J y) := by
+    obtain ⟨pu,qv⟩ := cross x y x.property y.property
+    have e : K.Adj (F ⟨u,pu⟩) (J ⟨v,qv⟩) := induce_adj.mpr (joined_edge ne)
+    exact ((pc x ⟨u,pu⟩).map F).trans (e.reachable.trans ((qc ⟨v,qv⟩ y).map J))
+  intro w z
+  rcases side w with ⟨x,rfl⟩ | ⟨y,rfl⟩ <;> rcases side z with ⟨r,rfl⟩ | ⟨s,rfl⟩
+  · exact (pc x r).map F
+  · exact join x s
+  · exact (join r y).symm
+  · exact (qc y s).map J
+
+end Joining
+
+section Pieces
+
+variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
+
+/-- A display on a restriction, with no unused labels on internal vertices. -/
+def Piece (C : Fin n → Fin k → Fin 4) (S : Finset (Fin k)) (P : Fin n → Prop) :=
+  ∃ (m : ℕ) (T : SimpleGraph (Fin m)) (t : Subtype P ↪ Fin m)
+      (L : Fin m → Fin k → Fin 4), T.IsTree ∧
+    ∀ j ∈ S, (∀ z : Subtype P, L (t z) j = C z j) ∧
+      (∀ v, ∃ z : Subtype P, L v j = C z j) ∧
+      ∀ a, (T.induce {v | L v j = a}).Preconnected
+
+lemma TightRows.piece (h : TightRows C S) {P : Fin n → Prop} {x y}
+    (px : P x) (ny : ¬ P y) : Piece C S P := by
+  classical
+  let e := Fintype.equivFin (Subtype P)
+  let p := e.symm.toEmbedding.trans (Function.Embedding.subtype P)
+  have lt : Fintype.card (Subtype P) < n := by
+    simpa only [Fintype.card_fin] using (Fintype.card_subtype_lt ny)
+  obtain ⟨m,T,t,L,ht,ok⟩ := h _ lt p
+  have norm (j : Fin k) : ∃ F : Fin m → Fin 4, j ∈ S →
+      (∀ z : Subtype P, F (t (e z)) = C z j) ∧
+      (∀ v, ∃ z : Subtype P, F v = C z j) ∧
+      ∀ a, (T.induce {v | F v = a}).Preconnected := by
+    by_cases mem : j ∈ S
+    · obtain ⟨M,same,ran,pc⟩ := normalise_column ht t (e ⟨x,px⟩)
+        (fun v => L v j) (ok j mem).2
+      refine ⟨M,fun _ => ⟨?_,?_,pc⟩⟩
+      · intro z
+        have eq : p (e z) = z.val := congrArg Subtype.val (e.symm_apply_apply z)
+        exact ((same _).trans ((ok j mem).1 _)).trans (congrArg (fun r => C r j) eq)
+      · intro v
+        obtain ⟨z,eq⟩ := ran v
+        exact ⟨e.symm z,eq.trans ((ok j mem).1 z)⟩
+    · exact ⟨fun _ => 0,fun hj => (mem hj).elim⟩
+  exact ⟨m,T,e.toEmbedding.trans t,(fun v j => Classical.choose (norm j) v),ht,
+    fun j hj => Classical.choose_spec (norm j) hj⟩
+
+/-- Two restrictions that cover all taxa can be joined at copies of
+a common anchor if only its labels can occur on both sides. -/
+theorem glue_pieces {P Q : Fin n → Prop} {x : Fin n} (px : P x) (qx : Q x)
+    (all : ∀ z, P z ∨ Q z)
+    (cross : ∀ j ∈ S, ∀ z w, P z → Q w → C z j = C w j → C z j = C x j)
+    (hp : Piece C S P) (hq : Piece C S Q) : Compatible C S := by
+  classical
+  obtain ⟨a,G,t,L,tg,ok⟩ := hp
+  obtain ⟨b,H,s,M,th,good⟩ := hq
+  let c := Fintype.card (Fin a ⊕ Fin b)
+  let e := Fintype.equivFin (Fin a ⊕ Fin b)
+  let f : Fin a ↪ Fin c := Function.Embedding.inl.trans e.toEmbedding
+  let g : Fin b ↪ Fin c := Function.Embedding.inr.trans e.toEmbedding
+  have dis (r w) : f r ≠ g w := fun h => Sum.inl_ne_inr (e.injective h)
+  have cover (v : Fin c) : (∃ r, f r = v) ∨ (∃ w, g w = v) := by
+    obtain ⟨r|w,rfl⟩ := e.surjective v
+    · exact .inl ⟨r,rfl⟩
+    · exact .inr ⟨w,rfl⟩
+  let u := t ⟨x,px⟩
+  let v := s ⟨x,qx⟩
+  let K : Fin c → Fin k → Fin 4 := fun z => Sum.elim L M (e.symm z)
+  have kl (r) : K (f r) = L r := by
+    change Sum.elim L M (e.symm (e (.inl r))) = _
+    rw [e.symm_apply_apply]; rfl
+  have kr (w) : K (g w) = M w := by
+    change Sum.elim L M (e.symm (e (.inr w))) = _
+    rw [e.symm_apply_apply]; rfl
+  let d (z : Fin n) := if h : P z then f (t ⟨z,h⟩) else g (s ⟨z,(all z).resolve_left h⟩)
+  have inj : Function.Injective d := by
+    intro z w h
+    unfold d at h
+    split at h <;> split at h
+    · exact congrArg Subtype.val (t.injective (f.injective h))
+    · exact (dis _ _ h).elim
+    · exact (dis _ _ h.symm).elim
+    · exact congrArg Subtype.val (s.injective (g.injective h))
+  have cnt : c = a + b := by simp [c,Fintype.card_sum]
+  refine ⟨c,joined G H f g u v,⟨d,inj⟩,K,joined_tree tg th (dis _ _) cover cnt,?_⟩
+  intro j hj
+  constructor
+  · intro z
+    change K (d z) j = _
+    unfold d
+    split
+    · next h => rw [kl]; exact (ok j hj).1 ⟨z,h⟩
+    · next h => rw [kr]; exact (good j hj).1 ⟨z,(all z).resolve_left h⟩
+  · intro l
+    refine joined_region (dis u v) cover ((ok j hj).2.2 l) ((good j hj).2.2 l)
+      (fun r => by rw [kl]) (fun w => by rw [kr]) ?_
+    intro r w lr mw
+    obtain ⟨z,hz⟩ := (ok j hj).2.1 r
+    obtain ⟨y,hy⟩ := (good j hj).2.1 w
+    have zc := hz.symm.trans lr
+    have yc := hy.symm.trans mw
+    have xc := (cross j hj z y z.property y.property (zc.trans yc.symm)).symm.trans zc
+    exact ⟨((ok j hj).1 ⟨x,px⟩).trans xc,((good j hj).1 ⟨x,qx⟩).trans xc⟩
+
+end Pieces
+
+section Anchor
+
+variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
+    {x : Fin n} {i : Fin k} {b : Fin 4}
+
+/-- A first failure admits no change of a single entry preserving
+all observed pairs, including changes out of a nonsingleton state. -/
+theorem First.missing_pair (first : First C S) (hi : i ∈ S) (ne : b ≠ C x i)
+    (present : ∃ y, C y i = b) :
+    ∃ j ∈ S, j ≠ i ∧ ∀ y, C y i = b → C y j ≠ C x j := by
+  by_cases single : Alone C x i
+  · exact first.singleton_gap hi single ne present
+  by_contra! obs
+  obtain ⟨A,ax,nb,cut⟩ := first.state_cut hi ne obs present
+  unfold Alone at single
+  push Not at single
+  obtain ⟨z,ez,zx⟩ := single
+  obtain ⟨y,ey⟩ := present
+  let P := fun u => A (C u i)
+  let Q := fun u => ¬ P u ∨ u = x
+  have px : P x := ax
+  have qx : Q x := .inr rfl
+  have py : ¬ P y := by unfold P; rw [ey]; exact nb
+  have pz : P z := by unfold P; rw [ez]; exact ax
+  have qz : ¬ Q z := fun h => h.elim (fun h => h pz) zx
+  have cover (u) : P u ∨ Q u := by
+    by_cases pu : P u
+    · exact .inl pu
+    · exact .inr (.inl pu)
+  apply first.critical.1
+  refine glue_pieces px qx cover ?_ (first.tight.piece px py) (first.tight.piece qx qz)
+  intro j hj u v hu hv eq
+  rcases hv with nv | vx
+  · by_cases ji : j = i
+    · subst j
+      exact (nv (show A (C v i) from eq ▸ (show A (C u i) from hu))).elim
+    exact cut j hj ji u v hu nv eq
+  · exact eq.trans (congrArg (fun r => C r j) vx)
+
+/-- Every pair of different rows differs in at least two retained columns. -/
+theorem First.two_differences (first : First C S) {y : Fin n} (ne : x ≠ y) :
+    ∃ i ∈ S, ∃ j ∈ S, j ≠ i ∧ C x i ≠ C y i ∧ C x j ≠ C y j := by
+  have ex : ∃ i ∈ S, C y i ≠ C x i := by
+    by_contra! same
+    exact ne (first.tight.distinct first.critical.1 (funext fun i => (same i i.property).symm))
+  obtain ⟨i,hi,ni⟩ := ex
+  obtain ⟨j,hj,ji,miss⟩ := first.missing_pair hi ni ⟨y,rfl⟩
+  exact ⟨i,hi,j,hj,ji,ni.symm,(miss y rfl).symm⟩
+
+end Anchor
+
+section Projection
+
+open SimpleGraph
+
+variable {m k : ℕ} {T : SimpleGraph (Fin m)} {U : Finset (Fin m)}
+    {x y : Fin m}
+
+/-- A connected region avoiding either endpoint cannot use that edge. -/
+lemma bypass {P : Fin m → Prop} (r : Region T P) (miss : ¬ P y)
+    {u v : Fin m} (hu : P u) (hv : P v) :
+    (T.deleteEdges {s(x,y)}).Reachable u v := by
+  apply (r u v hu hv).mono
+  intro a b e
+  rw [deleteEdges_adj]
+  refine ⟨e.1,?_⟩
+  intro mem
+  have eq : s(a,b) = s(x,y) := Set.mem_singleton_iff.mp mem
+  rcases Sym2.eq_iff.mp eq with ⟨_,by'⟩ | ⟨ay,_⟩
+  · exact miss (by' ▸ e.2.2)
+  · exact miss (ay ▸ e.2.1)
+
+/-- When we grow a connected set by an adjacent vertex y, every label
+which changes across the new edge is new to the set. -/
+lemma new_label (ht : T.IsAcyclic) (reg : Region T (fun w => w ∈ U))
+    (hx : x ∈ U) (hy : y ∉ U) (adj : T.Adj x y)
+    {P : Fin m → Prop} (col : Region T P) (py : P y) (nx : ¬ P x) :
+    ∀ z ∈ U, ¬ P z := by
+  intro z hz pz
+  have a := bypass (x := x) reg hy hx hz
+  have b := bypass (x := y) col nx pz py
+  rw [Sym2.eq_swap (a := y) (b := x)] at b
+  exact isBridge_iff.mp (isAcyclic_iff_forall_adj_isBridge.mp ht adj) (a.trans b)
+
+lemma grow_region (reg : Region T (fun w => w ∈ U)) (hx : x ∈ U) (adj : T.Adj x y) :
+    Region T (fun w => w ∈ insert y U) := by
+  let P := fun w => w ∈ insert y U
+  have reach (z) (hz : P z) : (within T P).Reachable x z := by
+    rcases Finset.mem_insert.mp hz with eq | old
+    · subst z
+      have e : (within T P).Adj x y :=
+        ⟨adj,Finset.mem_insert_of_mem hx,Finset.mem_insert_self _ _⟩
+      exact e.reachable
+    · apply (reg x z hx old).mono
+      exact fun _ _ e => ⟨e.1,Finset.mem_insert_of_mem e.2.1,Finset.mem_insert_of_mem e.2.2⟩
+  exact fun u v hu hv => (reach u hu).symm.trans (reach v hv)
+
+/-- Distinct projected tuples consume at least one previously unseen
+column-state pair apiece after the first vertex. -/
+lemma projection_count (ht : T.IsTree) (S : Finset (Fin k))
+    (L : Fin m → Fin k → Fin 4)
+    (pc : ∀ j ∈ S, ∀ b, (T.induce {v | L v j = b}).Preconnected) :
+    ((Finset.univ : Finset (Fin m)).image (fun v => fun i : S => L v i)).card ≤
+      3 * S.card + 1 := by
+  classical
+  let tuple := fun v => fun i : S => L v i
+  let pairs := fun A : Finset (Fin m) =>
+    (A ×ˢ S).image (fun t => (t.2,L t.1 t.2))
+  have mem (A : Finset (Fin m)) (i b) :
+      (i,b) ∈ pairs A ↔ i ∈ S ∧ ∃ v ∈ A, L v i = b := by
+    constructor
+    · intro h
+      obtain ⟨⟨z,j⟩,hz,e⟩ := Finset.mem_image.mp h
+      obtain ⟨hj,hb⟩ := Prod.mk.inj e
+      change j = i at hj
+      subst j
+      exact ⟨(Finset.mem_product.mp hz).2,z,(Finset.mem_product.mp hz).1,hb⟩
+    · rintro ⟨hi,z,hz,rfl⟩
+      exact Finset.mem_image.mpr ⟨(z,i),Finset.mem_product.mpr ⟨hz,hi⟩,rfl⟩
+  let Good := fun A : Finset (Fin m) => A.Nonempty ∧ Region T (fun v => v ∈ A) ∧
+    (A.image tuple).card + S.card ≤ (pairs A).card + 1
+  let F := Finset.univ.filter Good
+  obtain ⟨root⟩ := ht.connected.nonempty
+  have init : {root} ∈ F := by
+    apply Finset.mem_filter.mpr
+    refine ⟨Finset.mem_univ _,⟨root,Finset.mem_singleton_self _⟩,?_,?_⟩
+    · intro v w hv hw
+      have e := (Finset.mem_singleton.mp hv).trans (Finset.mem_singleton.mp hw).symm
+      subst w
+      exact .rfl
+    · have h : S.card ≤ (pairs {root}).card := by
+        apply Finset.card_le_card_of_injOn (fun i => (i,L root i))
+        · intro j hj
+          exact (mem _ _ _).mpr ⟨hj,root,Finset.mem_singleton_self _,rfl⟩
+        · intro a _ b _ eq
+          exact (Prod.mk.inj eq).1
+      simpa [Nat.add_comm] using Nat.add_le_add_right h 1
+  obtain ⟨A,hA,best⟩ := Finset.exists_max_image F Finset.card ⟨{root},init⟩
+  obtain ⟨⟨r,hr⟩,reg,cnt⟩ := (Finset.mem_filter.mp hA).2
+  have step (u v) (adj : T.Adj u v) (hu : u ∈ A) : v ∈ A := by
+    by_contra hv
+    have inc : pairs A ⊆ pairs (insert v A) := by
+      rintro ⟨i,b⟩ e
+      obtain ⟨hi,z,hz,eq⟩ := (mem _ _ _).mp e
+      exact (mem _ _ _).mpr ⟨hi,z,Finset.mem_insert_of_mem hz,eq⟩
+    have bigger : insert v A ∈ F := by
+      refine Finset.mem_filter.mpr ⟨Finset.mem_univ _,⟨v,Finset.mem_insert_self _ _⟩,
+        grow_region reg hu adj,?_⟩
+      rw [Finset.image_insert]
+      by_cases same : tuple u = tuple v
+      · rw [Finset.insert_eq_of_mem (same ▸ Finset.mem_image_of_mem tuple hu)]
+        exact cnt.trans (Nat.add_le_add_right (Finset.card_le_card inc) _)
+      have diff : ∃ j : S, L u j ≠ L v j := by
+        by_contra! no
+        exact same (funext no)
+      obtain ⟨j,hj⟩ := diff
+      have reg_j : Region T (fun z => L z j = L v j) :=
+        fun _ _ h g => within_reach (pc j j.property (L v j)) h g
+      have new := new_label ht.isAcyclic reg hu hv adj reg_j rfl hj
+      have lt : (pairs A).card < (pairs (insert v A)).card := by
+        apply Finset.card_lt_card
+        refine ⟨inc,fun back => ?_⟩
+        have old := back ((mem _ j (L v j)).mpr
+          ⟨j.property,v,Finset.mem_insert_self _ _,rfl⟩)
+        obtain ⟨_,z,hz,eq⟩ := (mem _ _ _).mp old
+        exact new z hz eq
+      have cap := Finset.card_insert_le (tuple v) (A.image tuple)
+      omega
+    have hle := best _ bigger
+    rw [Finset.card_insert_of_notMem hv] at hle
+    omega
+  have all : A = Finset.univ :=
+    Finset.eq_univ_of_forall (fun z => reach_closed (ht.connected.preconnected r z)
+      (fun v => v ∈ A) hr step)
+  have bound : pairs A ⊆ S ×ˢ (Finset.univ : Finset (Fin 4)) := by
+    rintro ⟨i,b⟩ e
+    exact Finset.mem_product.mpr ⟨((mem _ _ _).mp e).1,Finset.mem_univ _⟩
+  have cap := Finset.card_le_card bound
+  rw [Finset.card_product,Finset.card_univ,Fintype.card_fin] at cap
+  change (Finset.univ.image tuple).card ≤ _
+  rw [← all]
+  omega
+
+end Projection
+
+section LinearBound
+
+variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
+
+theorem Compatible.row_count (ok : Compatible C S)
+    (distinct : Function.Injective (fun x => fun j : S => C x j)) :
+    n ≤ 3 * S.card + 1 := by
+  obtain ⟨m,T,t,L,ht,h⟩ := ok
+  let f := fun v => fun j : S => L v j
+  have inj : Function.Injective (fun x => f (t x)) := by
+    intro x y e
+    apply distinct
+    funext j
+    exact ((h j j.property).1 x).symm.trans ((congrFun e j).trans ((h j j.property).1 y))
+  have sub : Finset.univ.image (fun x => f (t x)) ⊆ Finset.univ.image f := by
+    intro a ha
+    obtain ⟨x,_,eq⟩ := Finset.mem_image.mp ha
+    exact Finset.mem_image.mpr ⟨t x,Finset.mem_univ _,eq⟩
+  have bound := (Finset.card_le_card sub).trans (projection_count ht S L (fun j hj => (h j hj).2))
+  rw [Finset.card_image_of_injective _ inj,Finset.card_univ,Fintype.card_fin] at bound
+  exact bound
+
+theorem First.delete_injective (first : First C S) (l : Fin k) :
+    Function.Injective (fun x => fun j : ↥(S.erase l) => C x j) := by
+  intro x y h
+  by_contra ne
+  obtain ⟨i,hi,j,hj,ji,di,dj⟩ := first.two_differences ne
+  by_cases il : i = l
+  · subst l
+    exact dj (congrFun h ⟨j,Finset.mem_erase.mpr ⟨ji,hj⟩⟩)
+  exact di (congrFun h ⟨i,Finset.mem_erase.mpr ⟨il,hi⟩⟩)
+
+theorem First.linear_bound (first : First C S) : n + 2 ≤ 3 * S.card := by
+  obtain ⟨i,hi⟩ := Finset.card_pos.mp (lt_of_lt_of_le (by decide : 0 < 6) first.large)
+  have le := (first.critical.2 i hi).row_count (first.delete_injective i)
+  rw [Finset.card_erase_of_mem hi] at le
+  have big := first.large
+  omega
+
+/-- Above the projection bound for k − 2 columns, *every* pair of
+columns has two rows differing in exactly that pair. -/
+theorem First.pair_collision (first : First C S) (many : 3 * S.card < n + 5)
+    {i j : Fin k} (hi : i ∈ S) (hj : j ∈ S) (ne : j ≠ i) :
+    ∃ x y, C x i ≠ C y i ∧ C x j ≠ C y j ∧
+      ∀ l ∈ S, l ≠ i → l ≠ j → C x l = C y l := by
+  let U := (S.erase i).erase j
+  have ji : j ∈ S.erase i := Finset.mem_erase.mpr ⟨ne,hj⟩
+  have fail : ¬ Function.Injective (fun x => fun l : U => C x l) := by
+    intro inj
+    have ok : Compatible C U := (first.critical.2 i hi).restrict (Finset.erase_subset _ _)
+    have le := ok.row_count inj
+    have big := first.large
+    unfold U at le
+    rw [Finset.card_erase_of_mem ji,Finset.card_erase_of_mem hi] at le
+    omega
+  unfold Function.Injective at fail
+  push Not at fail
+  obtain ⟨x,y,eq,diff⟩ := fail
+  have same (l) (hl : l ∈ S) (li : l ≠ i) (lj : l ≠ j) : C x l = C y l :=
+    congrFun eq ⟨l,Finset.mem_erase.mpr ⟨lj,Finset.mem_erase.mpr ⟨li,hl⟩⟩⟩
+  refine ⟨x,y,?_,?_,same⟩
+  · intro e
+    apply diff
+    apply first.delete_injective j
+    funext l
+    obtain ⟨lj,hl⟩ := Finset.mem_erase.mp l.property
+    by_cases li : l.val = i
+    · exact (congrArg (C x) li).trans (e.trans (congrArg (C y) li).symm)
+    exact same _ hl li lj
+  · intro e
+    apply diff
+    apply first.delete_injective i
+    funext l
+    obtain ⟨li,hl⟩ := Finset.mem_erase.mp l.property
+    by_cases lj : l.val = j
+    · exact (congrArg (C x) lj).trans (e.trans (congrArg (C y) lj).symm)
+    exact same _ hl li lj
+
+end LinearBound
+
 end Bio.perfect_phylogeny_local_obstructions_four_states
