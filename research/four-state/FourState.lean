@@ -1123,19 +1123,36 @@ lemma compatible_change (ok : Compatible C S)
     exact attach_class ((h j hj).2 a) (fun _ => Iff.rfl) (fun z => z)
 
 
+
+/-- Common hypotheses for a first failure of five-locality and for a
+minimal five-column obstruction with a missing label. -/
+structure AnchorCore (D : Fin n → Fin k → Fin 4) (U : Finset (Fin k)) : Prop where
+  critical : Critical D U
+  tight : TightRows D U
+  large : 5 ≤ U.card
+  reject : ∀ {j}, j ∈ U → ∀ {y a}, Alone D y j → a ≠ D y j → (∃ w, D w j = a) →
+    ∃ W ⊆ U, W.card < U.card ∧ ¬ Compatible (alter D y j a) W
+
+theorem First.anchor (h : First C S) : AnchorCore C S := by
+  have big := h.large
+  refine ⟨h.critical,h.tight,by omega,?_⟩
+  intro j hj y a lone ne present
+  obtain ⟨_,W,sub,small,bad⟩ := h.merger_test hj lone ne present
+  exact ⟨W,sub,by omega,bad⟩
+
 theorem First.small_test (first : First C S) {U : Finset (Fin k)}
     (sub : U ⊆ S) (size : U.card ≤ 5) : Compatible C U :=
   first.critical.smaller sub (lt_of_le_of_lt size first.large)
 
 /-- A singleton row cannot move into a different observed state while
 preserving all the observed pairs. -/
-theorem First.singleton_gap (first : First C S) (hi : i ∈ S)
+theorem AnchorCore.singleton_gap (first : AnchorCore C S) (hi : i ∈ S)
     (single : Alone C x i) (ne : b ≠ C x i) (obs : ∃ y, C y i = b) :
     ∃ j ∈ S, j ≠ i ∧ ∀ y, C y i = b → C y j ≠ C x j := by
   by_contra! found
-  obtain ⟨_,W,sub,size,bad⟩ := first.merger_test hi single ne obs
+  obtain ⟨W,sub,size,bad⟩ := first.reject hi single ne obs
   apply bad
-  apply compatible_change (first.small_test sub size)
+  apply compatible_change (first.critical.smaller sub size)
   intro j hj l hl
   by_cases ji : j = i
   · subst j
@@ -1151,7 +1168,7 @@ theorem First.singleton_gap (first : First C S) (hi : i ∈ S)
     exact ⟨y,by simp [alter,ji,yj],by simp [alter,yi]⟩
   exact ⟨x,by simp [alter,ji],by simp [alter,li]⟩
 
-theorem First.singleton_differs_elsewhere (first : First C S) (hi : i ∈ S)
+theorem AnchorCore.singleton_differs_elsewhere (first : AnchorCore C S) (hi : i ∈ S)
     (single : Alone C x i) {y : Fin n} (ne : y ≠ x) :
     ∃ j ∈ S, j ≠ i ∧ C y j ≠ C x j := by
   obtain ⟨j,hj,ji,gap⟩ := first.singleton_gap hi single
@@ -1433,20 +1450,20 @@ def Link (C : Fin n → Fin k → Fin 4) (x : Fin n) (i : Fin k) (U : Finset (Fi
     (a b : Fin 4) : Prop :=
   ∃ j ∈ U, j ≠ i ∧ ∃ u v, C u i = a ∧ C v i = b ∧ C u j = C v j ∧ C u j ≠ C x j
 
-/-- No set of at most four suppliers can join x's old and proposed
+/-- No set of at most three suppliers can join x's old and proposed
 labels if all the new pairs are observed. -/
-theorem First.no_short_chain (first : First C S) (hi : i ∈ S) (ne : b ≠ C x i)
+theorem AnchorCore.no_short_chain (first : AnchorCore C S) (hi : i ∈ S) (ne : b ≠ C x i)
     (obs : ∀ j ∈ S, j ≠ i → ∃ y, C y i = b ∧ C y j = C x j)
-    (present : ∃ y, C y i = b) (J : Finset (Fin k)) (sub : J ⊆ S.erase i) (small : J.card ≤ 4) :
+    (present : ∃ y, C y i = b) (J : Finset (Fin k)) (sub : J ⊆ S.erase i) (small : J.card ≤ 3) :
     ¬ Relation.ReflTransGen (Link C x i J) (C x i) b := by
   intro chain
   let U := insert i J
   have mem : U ⊆ S := Finset.insert_subset hi (sub.trans (Finset.erase_subset i S))
-  have size : U.card ≤ 5 := by
+  have size : U.card ≤ 4 := by
     have bound := Finset.card_insert_le i J
     unfold U
     omega
-  obtain ⟨m,T,t,L,ht,ok⟩ := first.small_test mem size
+  obtain ⟨m,T,t,L,ht,ok⟩ := first.critical.smaller mem (lt_of_le_of_lt size first.large)
   have io := ok i (Finset.mem_insert_self i J)
   let P := fun v => ∀ j ∈ J, L v j = C x j
   let Q := fun v => L v i = b
@@ -1572,7 +1589,7 @@ lemma compress_links :
       exact lt_of_le_of_lt (Finset.card_insert_le _ _) (by omega)
     exact lt.not_ge (maximal A ha)
 
-theorem First.separated (first : First C S) (hi : i ∈ S) (ne : b ≠ C x i)
+theorem AnchorCore.separated (first : AnchorCore C S) (hi : i ∈ S) (ne : b ≠ C x i)
     (obs : ∀ j ∈ S, j ≠ i → ∃ y, C y i = b ∧ C y j = C x j)
     (present : ∃ y, C y i = b) :
     ¬ Relation.ReflTransGen (Link C x i S) (C x i) b := by
@@ -1581,7 +1598,7 @@ theorem First.separated (first : First C S) (hi : i ∈ S) (ne : b ≠ C x i)
 
 /-- The states reachable from the old label give a cut. Only the
 label of x can occur on both sides in any other retained column. -/
-theorem First.state_cut (first : First C S) (hi : i ∈ S) (ne : b ≠ C x i)
+theorem AnchorCore.state_cut (first : AnchorCore C S) (hi : i ∈ S) (ne : b ≠ C x i)
     (obs : ∀ j ∈ S, j ≠ i → ∃ y, C y i = b ∧ C y j = C x j)
     (present : ∃ y, C y i = b) :
     ∃ A : Fin 4 → Prop, A (C x i) ∧ ¬ A b ∧
@@ -1781,7 +1798,7 @@ variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
 
 /-- A first failure admits no change of a single entry preserving
 all observed pairs, including changes out of a nonsingleton state. -/
-theorem First.missing_pair (first : First C S) (hi : i ∈ S) (ne : b ≠ C x i)
+theorem AnchorCore.missing_pair (first : AnchorCore C S) (hi : i ∈ S) (ne : b ≠ C x i)
     (present : ∃ y, C y i = b) :
     ∃ j ∈ S, j ≠ i ∧ ∀ y, C y i = b → C y j ≠ C x j := by
   by_cases single : Alone C x i
@@ -1814,7 +1831,7 @@ theorem First.missing_pair (first : First C S) (hi : i ∈ S) (ne : b ≠ C x i)
   · exact eq.trans (congrArg (fun r => C r j) vx)
 
 /-- Every pair of different rows differs in at least two retained columns. -/
-theorem First.two_differences (first : First C S) {y : Fin n} (ne : x ≠ y) :
+theorem AnchorCore.two_differences (first : AnchorCore C S) {y : Fin n} (ne : x ≠ y) :
     ∃ i ∈ S, ∃ j ∈ S, j ≠ i ∧ C x i ≠ C y i ∧ C x j ≠ C y j := by
   have ex : ∃ i ∈ S, C y i ≠ C x i := by
     by_contra! same
@@ -1876,8 +1893,9 @@ column-state pair apiece after the first vertex. -/
 lemma projection_count (ht : T.IsTree) (S : Finset (Fin k))
     (L : Fin m → Fin k → Fin 4)
     (pc : ∀ j ∈ S, ∀ b, (T.induce {v | L v j = b}).Preconnected) :
-    ((Finset.univ : Finset (Fin m)).image (fun v => fun i : S => L v i)).card ≤
-      3 * S.card + 1 := by
+    let rows := ((Finset.univ : Finset (Fin m)).image (fun v => fun i : S => L v i)).card
+    rows ≤ 3 * S.card + 1 ∧
+    ((∃ j ∈ S, ∃ d, ∀ v, L v j ≠ d) → rows ≤ 3 * S.card) := by
   classical
   let tuple := fun v => fun i : S => L v i
   let pairs := fun A : Finset (Fin m) =>
@@ -1953,8 +1971,18 @@ lemma projection_count (ht : T.IsTree) (S : Finset (Fin k))
     exact Finset.mem_product.mpr ⟨((mem _ _ _).mp e).1,Finset.mem_univ _⟩
   have cap := Finset.card_le_card bound
   rw [Finset.card_product,Finset.card_univ,Fintype.card_fin] at cap
-  change (Finset.univ.image tuple).card ≤ _
+  change (Finset.univ.image tuple).card ≤ _ ∧ (_ → (Finset.univ.image tuple).card ≤ _)
   rw [← all]
+  refine ⟨by omega,?_⟩
+  rintro ⟨j,hj,d,miss⟩
+  have strict : pairs A ⊂ S ×ˢ (Finset.univ : Finset (Fin 4)) := by
+    refine ⟨bound,fun back => ?_⟩
+    have e := back (show (j,d) ∈ S ×ˢ (Finset.univ : Finset (Fin 4)) from
+      Finset.mem_product.mpr ⟨hj,Finset.mem_univ _⟩)
+    obtain ⟨_,z,_,hz⟩ := (mem _ j d).mp e
+    exact miss z hz
+  have lt := Finset.card_lt_card strict
+  rw [Finset.card_product,Finset.card_univ,Fintype.card_fin] at lt
   omega
 
 end Projection
@@ -1977,11 +2005,11 @@ theorem Compatible.row_count (ok : Compatible C S)
     intro a ha
     obtain ⟨x,_,eq⟩ := Finset.mem_image.mp ha
     exact Finset.mem_image.mpr ⟨t x,Finset.mem_univ _,eq⟩
-  have bound := (Finset.card_le_card sub).trans (projection_count ht S L (fun j hj => (h j hj).2))
+  have bound := (Finset.card_le_card sub).trans (projection_count ht S L (fun j hj => (h j hj).2)).1
   rw [Finset.card_image_of_injective _ inj,Finset.card_univ,Fintype.card_fin] at bound
   exact bound
 
-theorem First.delete_injective (first : First C S) (l : Fin k) :
+theorem AnchorCore.delete_injective (first : AnchorCore C S) (l : Fin k) :
     Function.Injective (fun x => fun j : ↥(S.erase l) => C x j) := by
   intro x y h
   by_contra ne
@@ -1990,6 +2018,10 @@ theorem First.delete_injective (first : First C S) (l : Fin k) :
   · subst l
     exact dj (congrFun h ⟨j,Finset.mem_erase.mpr ⟨ji,hj⟩⟩)
   exact di (congrFun h ⟨i,Finset.mem_erase.mpr ⟨il,hi⟩⟩)
+
+theorem First.delete_injective (first : First C S) (l : Fin k) :
+    Function.Injective (fun x => fun j : ↥(S.erase l) => C x j) :=
+  first.anchor.delete_injective l
 
 theorem First.linear_bound (first : First C S) : n + 2 ≤ 3 * S.card := by
   obtain ⟨i,hi⟩ := Finset.card_pos.mp (lt_of_lt_of_le (by decide : 0 < 6) first.large)
@@ -2038,5 +2070,202 @@ theorem First.pair_collision (first : First C S) (many : 3 * S.card < n + 5)
     exact same _ hl li lj
 
 end LinearBound
+
+section LowArity
+
+variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
+    {i : Fin k} {a : Fin 4}
+
+lemma Compatible.count_missing (ok : Compatible C S)
+    (distinct : Function.Injective (fun x => fun j : S => C x j))
+    (u : Fin n) (hi : i ∈ S) (miss : ∀ y, C y i ≠ a) : n ≤ 3 * S.card := by
+  obtain ⟨m,T,t,L,ht,h⟩ := ok
+  obtain ⟨M,fixed,ran,pc⟩ := normalise_column ht t u (fun v => L v i) (h i hi).2
+  let K := fun v j => if j = i then M v else L v j
+  have data (x) (j) (hj : j ∈ S) : K (t x) j = C x j := by
+    by_cases ji : j = i
+    · subst j
+      exact (if_pos rfl).trans ((fixed x).trans ((h i hi).1 x))
+    exact (if_neg ji).trans ((h j hj).1 x)
+  have norm (j) (hj : j ∈ S) (b) : (T.induce {v | K v j = b}).Preconnected := by
+    by_cases ji : j = i
+    · subst j
+      have eq : {v | K v i = b} = {v | M v = b} := by ext; simp [K]
+      rw [eq]
+      exact pc _
+    · have eq : {v | K v j = b} = {v | L v j = b} := by ext; simp [K,ji]
+      rw [eq]
+      exact (h j hj).2 _
+  have missing (v) : K v i ≠ a := by
+    obtain ⟨y,hy⟩ := ran v
+    have eq : K v i = C y i := (if_pos rfl).trans (hy.trans ((h i hi).1 y))
+    exact fun e => miss y (eq.symm.trans e)
+  let f := fun v => fun j : S => K v j
+  have inj : Function.Injective (fun x => f (t x)) := by
+    intro x y e
+    apply distinct
+    funext j
+    exact (data x j j.property).symm.trans ((congrFun e j).trans (data y j j.property))
+  have sub : Finset.univ.image (fun x => f (t x)) ⊆ Finset.univ.image f := by
+    intro z hz
+    obtain ⟨x,_,eq⟩ := Finset.mem_image.mp hz
+    exact Finset.mem_image.mpr ⟨t x,Finset.mem_univ _,eq⟩
+  have bound := (Finset.card_le_card sub).trans ((projection_count ht S K norm).2 ⟨i,hi,a,missing⟩)
+  rw [Finset.card_image_of_injective _ inj,Finset.card_univ,Fintype.card_fin] at bound
+  exact bound
+
+/-- Minimize the number of rows and then arity while retaining a particular
+missing state in the five-column obstruction. -/
+lemma low_arity_core (crit : Critical C S) (sz : S.card = 5)
+    (miss : ∀ y, C y i ≠ a) :
+    ∃ m, ∃ D : Fin m → Fin k → Fin 4, AnchorCore D S ∧ ∀ z, D z i ≠ a := by
+  classical
+  let P (m) := ∃ E : Fin m → Fin k → Fin 4, Critical E S ∧ ∀ z, E z i ≠ a
+  have ex : ∃ m, P m := ⟨n,C,crit,miss⟩
+  let m := Nat.find ex
+  let A (q : ℕ) := ∃ D : Fin m → Fin k → Fin 4, Critical D S ∧
+    (∀ z, D z i ≠ a) ∧ (usedLabels D).card = q
+  have ea : ∃ q, A q := by
+    obtain ⟨E,h,em⟩ := Nat.find_spec ex
+    exact ⟨_,E,h,em,rfl⟩
+  obtain ⟨D,hd,dm,eq⟩ := Nat.find_spec ea
+  refine ⟨m,D,⟨hd,?_,le_of_eq sz.symm,?_⟩,dm⟩
+  · intro j lt f
+    by_contra bad
+    exact Nat.find_min ex lt ⟨fun x => D (f x),
+      ⟨bad,fun l hl => project_rows (hd.2 l hl) f⟩,fun x => dm (f x)⟩
+  · intro j hj x b lone ne obs
+    by_contra! small
+    let E := alter D x j b
+    have he : Critical E S := by
+      refine ⟨fun h => hd.1 (restore_singleton hj lone ne h),?_⟩
+      intro l hl
+      exact small (S.erase l) (Finset.erase_subset _ _) (Finset.card_erase_lt_of_mem hl)
+    have lt : usedLabels E ⊂ usedLabels D := (alter_saves lone ne obs).1
+    have em (z) : E z i ≠ a := by
+      intro e
+      have h : (i,a) ∈ usedLabels E := Finset.mem_filter.mpr ⟨Finset.mem_univ _,z,e⟩
+      obtain ⟨v,hv⟩ := (Finset.mem_filter.mp (lt.1 h)).2
+      exact dm v hv
+    have min : Nat.find ea ≤ (usedLabels E).card := Nat.find_min' ea ⟨E,he,em,rfl⟩
+    exact (Finset.card_lt_card lt).not_ge (eq.trans_le min)
+
+/-- The arity premise needed by the improved merger bound reduces to
+at most twelve rows. No computational result is used here. -/
+theorem arity_reduction :
+    FullArityAtFive ↔ ∀ (m : ℕ), m ≤ 12 → ∀ (l : ℕ) (D : Fin m → Fin l → Fin 4)
+      (U : Finset (Fin l)), Critical D U → U.card = 5 →
+        ∀ j ∈ U, ∀ b : Fin 4, ∃ y, D y j = b := by
+  constructor
+  · exact fun all m _ => all m
+  intro finite n k C S crit sz i hi a
+  by_contra! miss
+  obtain ⟨m,D,core,dm⟩ := low_arity_core crit sz miss
+  have room : (S.erase i).Nonempty := Finset.card_pos.mp
+    (by rw [Finset.card_erase_of_mem hi,sz]; decide)
+  obtain ⟨j,hj⟩ := room
+  obtain ⟨ne,mem⟩ := Finset.mem_erase.mp hj
+  obtain ⟨u,_⟩ := core.critical.two_large hi
+  have lim := (core.critical.2 _ mem).count_missing (core.delete_injective j) u
+    (Finset.mem_erase.mpr ⟨ne.symm,hi⟩) dm
+  rw [Finset.card_erase_of_mem mem,sz] at lim
+  obtain ⟨v,hv⟩ := finite m lim k D S core.critical sz i hi a
+  exact dm v hv
+
+end LowArity
+
+section FixedSize
+
+variable {n k : ℕ} {C : Fin n → Fin k → Fin 4} {S : Finset (Fin k)}
+
+/-- Reindexing the selected characters changes no compatibility test. -/
+lemma select_five {f : Fin 5 → Fin k} {U : Finset (Fin 5)} :
+    Compatible (fun x i => C x (f i)) U ↔ Compatible C (U.image f) := by
+  constructor
+  · rintro ⟨m,T,t,L,tree,ok⟩
+    classical
+    have ex (j : Fin k) (hj : j ∈ U.image f) : ∃ i ∈ U, f i = j := Finset.mem_image.mp hj
+    let pick (j : Fin k) := if h : j ∈ U.image f then Classical.choose (ex j h) else (0 : Fin 5)
+    refine ⟨m,T,t,(fun v j => L v (pick j)),tree,?_⟩
+    intro j hj
+    have spec : pick j ∈ U ∧ f (pick j) = j := by
+      simp only [pick, dif_pos hj]
+      exact Classical.choose_spec (ex j hj)
+    exact ⟨fun x => ((ok (pick j) spec.1).1 x).trans (congrArg (C x) spec.2),
+      (ok (pick j) spec.1).2⟩
+  · rintro ⟨m,T,t,L,tree,ok⟩
+    exact ⟨m,T,t,(fun v i => L v (f i)),tree,
+      fun i hi => ok (f i) (Finset.mem_image_of_mem _ hi)⟩
+
+lemma Critical.pad {i : Fin k} {a : Fin 4} (h : Critical C S) (hi : i ∈ S)
+    (miss : ∀ y, C y i ≠ a) {m : ℕ} (le : n ≤ m) :
+    ∃ D : Fin m → Fin k → Fin 4, Critical D S ∧ ∀ z, D z i ≠ a := by
+  induction m, le using Nat.le_induction with
+  | base => exact ⟨C,h,miss⟩
+  | succ m _ ih =>
+    obtain ⟨E,he,me⟩ := ih
+    obtain ⟨u,_⟩ := he.two_large hi
+    let D := Fin.cases (motive := fun _ : Fin (m+1) => Fin k → Fin 4) (E u) E
+    have drop : (fun z => D ((0 : Fin (m+1)).succAbove z)) = E := by
+      funext z
+      simp [D]
+    refine ⟨D,⟨?_,?_⟩,?_⟩
+    · intro disp
+      have ok := project_rows disp (Fin.succEmb m)
+      exact he.1 ok
+    · intro j hj
+      apply restore_copy 0 u
+      · intro r _
+        simp [D]
+      rw [drop]
+      exact he.2 j hj
+    · intro z
+      cases z using Fin.cases with
+      | zero => exact me u
+      | succ y => exact me y
+
+/-- One concrete finite target, including repeated rows, suffices for
+full arity at five. State and column labels are fixed finite types. -/
+def TwelveByFive : Prop :=
+  ∀ D : Fin 12 → Fin 5 → Fin 4, Critical D Finset.univ →
+    ∀ i : Fin 5, ∀ a : Fin 4, ∃ z, D z i = a
+
+theorem arity_iff_twelve_by_five : FullArityAtFive ↔ TwelveByFive := by
+  constructor
+  · intro all D h i a
+    exact all 12 5 D Finset.univ h (by simp) i (Finset.mem_univ _) a
+  intro check
+  apply arity_reduction.mpr
+  intro m le l E U crit sz i hi a
+  by_contra! miss
+  obtain ⟨D,hd,dm⟩ := crit.pad hi miss le
+  let e : Fin 5 ≃ U := (Fin.castOrderIso sz.symm).toEquiv.trans U.equivFin.symm
+  let f : Fin 5 → Fin l := fun j => (e j).val
+  have full : Finset.univ.image f = U := by
+    ext j
+    constructor
+    · intro hj
+      obtain ⟨q,_,rfl⟩ := Finset.mem_image.mp hj
+      exact (e q).property
+    · intro hj
+      obtain ⟨q,hq⟩ := e.surjective ⟨j,hj⟩
+      exact Finset.mem_image.mpr ⟨q,Finset.mem_univ _,congrArg Subtype.val hq⟩
+  have c : Critical (fun x j => D x (f j)) Finset.univ := by
+    constructor
+    · rw [select_five,full]
+      exact hd.1
+    · intro j hj
+      apply select_five.mpr
+      apply hd.smaller
+      · exact Finset.image_subset_iff.mpr fun q _ => (e q).property
+      · apply lt_of_le_of_lt Finset.card_image_le
+        rw [Finset.card_erase_of_mem hj,sz]
+        simp
+  obtain ⟨q,hq⟩ := e.surjective ⟨i,hi⟩
+  obtain ⟨z,hz⟩ := check _ c q a
+  have eq : f q = i := congrArg Subtype.val hq
+  exact dm z ((congrArg (D z) eq).symm.trans hz)
+
+end FixedSize
 
 end Bio.perfect_phylogeny_local_obstructions_four_states
